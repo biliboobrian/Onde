@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import java.util.concurrent.ConcurrentHashMap
 
 /** Compose les radios en écartant les doublons et ce que l'utilisateur ne veut plus entendre. */
 class Radios(private val youtube: YouTube, private val library: LibraryDao) {
@@ -51,6 +52,31 @@ class Radios(private val youtube: YouTube, private val library: LibraryDao) {
         var total = 0
         return result.takeWhile { t -> (total < seconds).also { total += t.duration } }
     }
+
+    /** Réponses déjà obtenues ; un clip sans version audio est associé à lui-même. */
+    private val audioVersions = ConcurrentHashMap<String, Track>()
+    @Volatile private var pausedUntil = 0L
+
+    /** Version audio officielle de [track] si c'est un clip et qu'elle existe, sinon [track]. Une recherche au plus. */
+    suspend fun audioVersion(track: Track): Track {
+        if (!track.looksLikeClip()) return track
+        audioVersions[track.id]?.let { return it }
+        if (System.currentTimeMillis() < pausedUntil) return track
+        delay(1_000) // ménage YouTube, qui bloque les rafales de requêtes
+        return attempt { track.audioVersionIn(youtube.search(track.audioQuery(), SearchFilter.Songs).tracks) ?: track }
+            .onSuccess { audioVersions[track.id] = it; audioVersions[it.id] = it }
+            // Ce n'est qu'un confort : en cas d'échec on garde le clip et on n'insiste pas.
+            .onFailure { pausedUntil = System.currentTimeMillis() + if (it is RateLimitedException) 15 * 60_000 else 60_000 }
+            .getOrDefault(track)
+    }
+
+    /** Remplace les clips de [tracks], l'un après l'autre, sauf ceux dont l'identifiant est dans [keep]. */
+    suspend fun audioVersions(tracks: List<Track>, keep: Set<String>): List<Track> {
+        val blocked = library.blockedKeys().toSet()
+        return tracks.map { if (it.id in keep) it else audioVersion(it) }.filter { !it.isBlocked(blocked) }.distinctBy { it.key }
+    }
+
+    suspend fun isBlocked(track: Track) = track.isBlocked(library.blockedKeys().toSet())
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
         try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }

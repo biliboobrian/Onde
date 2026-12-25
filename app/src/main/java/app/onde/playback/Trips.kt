@@ -18,7 +18,8 @@ class Trips(private val app: OndeApp) {
         if (!preparing.compareAndSet(false, true)) return
         app.scope.launch {
             try {
-                val tracks = app.radios.extendTo(source(), hours * 3600)
+                val found = app.radios.extendTo(source(), hours * 3600)
+                val tracks = app.radios.audioVersions(found, keep = app.cache.status.value.complete)
                 if (tracks.isEmpty()) app.messages.emit("Aucun titre trouvé pour ce trajet")
                 else {
                     val date = SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date())

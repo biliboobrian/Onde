@@ -49,3 +49,35 @@ fun Track.isBlocked(blocked: Set<String>): Boolean {
     if (blockedTrackKey(this) in blocked || blockedArtistKey(artist) in blocked) return true
     return artist.split(',', '&').any { it.isNotBlank() && blockedArtistKey(it) in blocked }
 }
+
+private val dash = Regex("\\s+[-–—]\\s+")
+private val guests = Regex("(?i)\\s*[,&]\\s*|\\s(feat|ft|featuring)\\b")
+private val clipWords = Regex("\\b(video|clip|mv|visuali[sz]er|lyrics?|paroles)\\b")
+
+/** Dans un mix, une version audio porte un titre nu ; un clip s'appelle « Artiste - Titre » ou « Titre (Official Video) ». */
+fun Track.looksLikeClip() = dash.containsMatchIn(title) || clipWords.containsMatchIn(plain(title))
+
+/** Lectures possibles d'un clip, en couples artiste-titre : la chaîne n'est pas toujours celle de l'artiste. */
+private fun Track.readings(): List<Pair<String, String>> {
+    val parts = title.split(dash, limit = 2)
+    if (parts.size < 2) return listOf(artist to title)
+    return listOf(artist to parts.joinToString(" - "), parts[0] to parts[1], parts[0].split(guests).first() to parts[1])
+}
+
+/** Recherche à faire pour trouver la version audio d'un clip. */
+fun Track.audioQuery(): String {
+    val parts = title.split(dash, limit = 2)
+    val name = parts.last().replace(brackets) { if (noise.containsMatchIn(plain(it.value))) " " else it.value }
+    return "${if (parts.size == 2) parts[0] else artistName(artist)} $name".replace(Regex("\\s+"), " ").trim()
+}
+
+/**
+ * Version audio de ce clip parmi [songs] : même artiste, même titre, durée voisine. Un clip peut avoir une longue
+ * introduction, d'où plus de marge dans ce sens. Un remix ou un live garde sa clé, donc n'est pas confondu.
+ */
+fun Track.audioVersionIn(songs: List<Track>): Track? {
+    if (duration == 0 || songs.any { it.id == id }) return null // durée inconnue, ou déjà une version audio
+    val keys = readings().mapTo(HashSet()) { (who, name) -> songKey(name, who) }
+    return songs.filter { it.key in keys && it.duration > 0 && duration - it.duration in -20..60 }
+        .minByOrNull { kotlin.math.abs(it.duration - duration) }
+}

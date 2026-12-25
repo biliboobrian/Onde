@@ -76,7 +76,7 @@ class PlayerConnection(private val app: OndeApp) {
         val c = controller ?: return
         val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
         val old = mutable.value
-        val sameQueue = items.size == old.queue.size && items.indices.all { items[it].uid == old.queue[it].uid }
+        val sameQueue = items.size == old.queue.size && items.indices.all { items[it].uid == old.queue[it].uid && items[it].mediaId == old.queue[it].track.id }
         mutable.value = PlayerState(
             track = c.currentMediaItem?.toTrack(),
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE,
@@ -94,7 +94,7 @@ class PlayerConnection(private val app: OndeApp) {
         if (tracks.isEmpty()) return
         radioJob?.cancel()
         app.radio.value = radio
-        val items = tracks.map { it.toMediaItem() }
+        val items = tracks.map { it.toMediaItem(fromRadio = radio != null) }
         originalOrder = if (shuffle) items.map { it.uid } else null
         command {
             setMediaItems(if (shuffle) items.shuffled() else items, if (shuffle) 0 else start, 0)

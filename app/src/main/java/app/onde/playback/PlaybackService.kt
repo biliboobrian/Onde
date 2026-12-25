@@ -184,7 +184,8 @@ class PlaybackService : MediaSessionService() {
         if (app.radio.value == null && !app.settings.autoplay.value) return
         if (player.repeatMode != Player.REPEAT_MODE_OFF) return
         if (player.mediaItemCount - player.currentMediaItemIndex > 4) return
-        val seed = player.getMediaItemAt(player.mediaItemCount - 1).mediaId
+        val last = player.getMediaItemAt(player.mediaItemCount - 1)
+        val seed = last.mediaId
         if (seed == exhaustedSeed) return
         extendJob = scope.launch {
             try {
@@ -193,8 +194,8 @@ class PlaybackService : MediaSessionService() {
                 if (fresh.isEmpty()) { exhaustedSeed = seed; return@launch }
                 app.library.remember(fresh)
                 // La file a pu être remplacée pendant la requête.
-                if (player.mediaItemCount > 0 && player.getMediaItemAt(player.mediaItemCount - 1).mediaId == seed)
-                    player.addMediaItems(fresh.map { it.toMediaItem() })
+                if (player.mediaItemCount > 0 && player.getMediaItemAt(player.mediaItemCount - 1).uid == last.uid)
+                    player.addMediaItems(fresh.map { it.toMediaItem(fromRadio = true) })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -207,12 +208,17 @@ class PlaybackService : MediaSessionService() {
     private fun prefetch() {
         prefetchJob?.cancel()
         if (!player.playWhenReady) return
+        val count = app.settings.prefetchCount.value
         val upcoming = (player.currentMediaItemIndex + 1 until player.mediaItemCount)
-            .take(app.settings.prefetchCount.value).map { player.getMediaItemAt(it).mediaId }
+            .take(maxOf(count, 1)).map { player.getMediaItemAt(it) }
         prefetchJob = scope.launch {
             delay(4_000) // priorité au titre en cours
-            for (id in upcoming) {
+            for (item in upcoming) {
+                val id = item.mediaId
                 if (id in app.cache.status.value.complete) continue
+                // La file change alors, ce qui relance ce préchargement avec le nouveau titre.
+                if (item.fromRadio && app.network.online && replaceClip(item)) return@launch
+                if (count == 0) return@launch
                 app.network.flow.first { it.online && (!it.metered || app.settings.prefetchOnMobile.value) }
                 try {
                     app.cache.fetch(id)
@@ -224,6 +230,22 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    /** Remplace un clip à venir par sa version audio officielle. Renvoie vrai si la file a changé. */
+    private suspend fun replaceClip(item: MediaItem): Boolean {
+        val better = app.radios.audioVersion(item.toTrack())
+        if (better.id == item.mediaId) return false
+        val blocked = app.radios.isBlocked(better)
+        // La file a pu bouger pendant la recherche.
+        val current = player.currentMediaItemIndex
+        val index = (current + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).uid == item.uid } ?: return false
+        // Trop tard pour toucher au titre suivant : l'enchaînement pourrait être coupé.
+        if (index == current + 1 && player.duration != C.TIME_UNSET && player.duration - player.currentPosition < 20_000) return false
+        val duplicate = (0 until player.mediaItemCount).any { it != index && player.getMediaItemAt(it).toTrack().key == better.key }
+        if (blocked || duplicate) player.removeMediaItem(index)
+        else player.replaceMediaItem(index, better.toMediaItem(fromRadio = true, uid = item.uid))
+        return true
     }
 
     /** Volume déjà mesuré, ou mesuré maintenant si le titre est en cache. */
@@ -266,7 +288,7 @@ class PlaybackService : MediaSessionService() {
         val tracks = app.library.tracks(saved.ids)
         val index = tracks.indexOfFirst { it.id == saved.ids.getOrNull(saved.index) }
         return MediaSession.MediaItemsWithStartPosition(
-            tracks.map { it.toMediaItem() }, maxOf(0, index), if (index >= 0) saved.position else 0
+            tracks.map { it.toMediaItem(fromRadio = saved.radio != null) }, maxOf(0, index), if (index >= 0) saved.position else 0
         )
     }
 

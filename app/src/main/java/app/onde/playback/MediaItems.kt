@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 private val uids = AtomicLong(System.currentTimeMillis())
 
-fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
+/** [fromRadio] : choisi par l'app et non par l'utilisateur, donc remplaçable par une meilleure version. */
+fun Track.toMediaItem(fromRadio: Boolean = false, uid: Long = uids.incrementAndGet()): MediaItem = MediaItem.Builder()
     .setMediaId(id)
     .setUri(trackUri(id))
     .setMediaMetadata(
@@ -34,7 +35,7 @@ fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
             .setTitle(title).setArtist(artist).setArtworkUri(cover.toUri())
             .setIsPlayable(true).setIsBrowsable(false)
             // uid distingue deux occurrences du même titre dans la file.
-            .setExtras(bundleOf("duration" to duration, "uid" to uids.incrementAndGet()))
+            .setExtras(bundleOf("duration" to duration, "uid" to uid, "radio" to fromRadio))
             .build()
     )
     .build()
@@ -48,6 +49,7 @@ fun MediaItem.toTrack() = Track(
 )
 
 val MediaItem.uid: Long get() = mediaMetadata.extras?.getLong("uid") ?: 0
+val MediaItem.fromRadio: Boolean get() = mediaMetadata.extras?.getBoolean("radio") == true
 
 /** Pochettes de la notification et de l'autoradio, servies par le cache d'images : elles marchent hors-ligne. */
 @OptIn(UnstableApi::class)

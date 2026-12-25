@@ -4,8 +4,11 @@ import app.onde.data.Track
 import app.onde.data.Updater.Companion.isNewer
 import app.onde.data.artistKey
 import app.onde.data.artistName
+import app.onde.data.audioQuery
+import app.onde.data.audioVersionIn
 import app.onde.data.blockedArtistKey
 import app.onde.data.isBlocked
+import app.onde.data.looksLikeClip
 import app.onde.data.songKey
 import app.onde.playback.LoudnessMeter
 import app.onde.playback.volumeFor
@@ -51,6 +54,34 @@ class LogicTest {
         assertTrue(Track("1", "Happy", "Pharrell Williams", 200, "").isBlocked(blocked))
         assertTrue(Track("2", "Get Lucky", "Daft Punk & Pharrell Williams", 200, "").isBlocked(blocked))
         assertFalse(Track("3", "Da Funk", "Daft Punk", 200, "").isBlocked(blocked))
+    }
+
+    private fun t(title: String, artist: String, duration: Int, id: String = title) = Track(id, title, artist, duration, "")
+
+    @Test fun `un clip est remplacé par sa version audio`() {
+        val gala = t("GALA - Freed from desire [Official 4K Video]", "DO IT YOURSELF", 214)
+        assertTrue(gala.looksLikeClip())
+        assertEquals("GALA Freed from desire", gala.audioQuery())
+        assertEquals("ok", gala.audioVersionIn(listOf(t("Freed from Desire", "Gala", 211, "ok")))?.id)
+
+        // Plusieurs versions : la durée la plus proche l'emporte.
+        val floor = t("Jennifer Lopez, Pitbull - On The Floor (Official Music Video)", "Jennifer Lopez", 267)
+        val versions = listOf(t("On The Floor (Radio Edit)", "Jennifer Lopez", 231, "radio"), t("On The Floor", "Jennifer Lopez", 285, "album"))
+        assertEquals("album", floor.audioVersionIn(versions)?.id)
+
+        assertEquals("ok", t("Caravan Palace – Miracle (official audio)", "CaravanPalace", 220).audioVersionIn(listOf(t("Miracle", "Caravan Palace", 220, "ok")))?.id)
+        assertEquals("ok", t("ANOTR ft. 54 Ultra - Talk To You", "Une chaîne", 190).audioVersionIn(listOf(t("Talk To You (feat. 54 Ultra)", "ANOTR", 192, "ok")))?.id)
+        assertFalse(t("Titanium (feat. Sia)", "David Guetta", 246).looksLikeClip())
+    }
+
+    @Test fun `un live, un remix, une reprise ou une autre durée ne sont pas remplacés`() {
+        val studio = listOf(t("Lone Digger", "Caravan Palace", 230))
+        assertNull(t("Caravan Palace - Lone Digger (Live)", "CaravanPalace", 226).audioVersionIn(studio))
+        assertNull(t("Caravan Palace - Lone Digger (Someone Remix)", "CaravanPalace", 230).audioVersionIn(studio))
+        assertNull(t("Caravan Palace - Lone Digger (Cover)", "Quelqu'un", 230).audioVersionIn(studio))
+        assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 400).audioVersionIn(studio))
+        assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 0).audioVersionIn(studio))
+        assertNull(t("Lone Digger (Official Video)", "Un homonyme", 230).audioVersionIn(studio))
     }
 
     @Test fun `comparaison des versions`() {

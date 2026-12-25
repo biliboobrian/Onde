@@ -3,7 +3,7 @@
 Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface inspirée d'[Echo](https://github.com/brahmkshatriya/echo). La recherche et les flux audio passent par [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
 
 - Recherche de titres, vidéos, albums et playlists
-- Radios de titres similaires, à partir d'un titre ou d'une recherche
+- Radios de titres similaires, à partir d'un titre ou d'une recherche, où les clips laissent place à leur version audio officielle
 - Playlists : création, réorganisation, import d'albums, mode hors-ligne
 - Cache pour les coupures réseau : préchargement des prochains titres et bascule sur les titres en cache
 - « Préparer un trajet » : plusieurs heures de musique téléchargées d'un coup
