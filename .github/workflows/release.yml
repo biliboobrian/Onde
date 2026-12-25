@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Lancement manuel : compile et vérifie l'APK sans publier de release.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lire la version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then version="${REF_NAME#v}"; else version="0.0.1-test"; fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag « $REF_NAME » invalide : utiliser la forme v1.2.3 (ou v1.2.3-beta1)"
+            exit 1
+          fi
+          echo "ONDE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Compiler l'APK signé
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ONDE_KEYSTORE: ${{ runner.temp }}/onde.keystore
+          ONDE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ONDE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secret KEYSTORE_BASE64 absent"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$ONDE_KEYSTORE"
+          # Sans cache de configuration : il pourrait conserver le mot de passe.
+          ./gradlew --no-configuration-cache :app:assembleRelease
+          rm -f "$ONDE_KEYSTORE"
+          mv app/build/outputs/apk/release/app-release.apk "Onde-$ONDE_VERSION.apk"
+
+      - name: Vérifier la signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "Onde-$ONDE_VERSION.apk"
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type != 'tag'
+        with:
+          name: onde-apk
+          path: Onde-*.apk
+
+      - name: Publier la release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          args=(--verify-tag --generate-notes --title "Onde $ONDE_VERSION")
+          if [[ "$ONDE_VERSION" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" "Onde-$ONDE_VERSION.apk" "${args[@]}"

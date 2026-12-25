@@ -18,3 +18,10 @@ L'APK est créé dans `app/build/outputs/apk/debug/`.
 ## En cas de panne de lecture
 
 YouTube change régulièrement. Mettre à jour la version de NewPipeExtractor dans `app/build.gradle.kts` suffit en général.
+
+## Publier une version
+
+    git tag v1.2.3
+    git push origin v1.2.3
+
+GitHub Actions compile l'APK signé et crée la release. Un suffixe (`v1.2.3-beta1`) donne une préversion. La clé de signature est dans les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` et `KEY_ALIAS` du dépôt.
