@@ -98,9 +98,24 @@ class YouTube(private val http: OkHttpClient) {
         StreamInfo.getInfo(service, watchUrl(id)).relatedItems.toTracks().filter { it.id != id && it.isSong() }
     }
 
-    /** Radio construite à partir d'une recherche : on entrelace les mix des meilleurs résultats. */
-    suspend fun radioForQuery(query: String): List<Track> = coroutineScope {
-        val seeds = search(query, SearchFilter.Songs).tracks.run { filter { it.isSong() }.ifEmpty { this } }.take(3)
+    /** Radio construite à partir d'une recherche, d'après ses meilleurs résultats. */
+    suspend fun radioForQuery(query: String): List<Track> {
+        val found = search(query, SearchFilter.Songs).tracks
+        return blend(found.filter { it.isSong() }.ifEmpty { found }.take(3))
+    }
+
+    /** Radio d'un style : trois morceaux tirés au hasard parmi [queries], pour varier à chaque lancement. */
+    suspend fun radioForSeeds(queries: List<String>): List<Track> = coroutineScope {
+        val seeds = queries.shuffled().take(3).map { q ->
+            async { runCatching { search(q, SearchFilter.Songs).tracks.firstOrNull { it.isSong() } } }
+        }.awaitAll()
+        // Un échec isolé est sans conséquence ; si tout échoue, c'est un problème de réseau.
+        if (seeds.all { it.isFailure }) seeds.first().getOrThrow()
+        blend(seeds.mapNotNull { it.getOrNull() })
+    }
+
+    /** Entrelace les mix de plusieurs titres. */
+    private suspend fun blend(seeds: List<Track>): List<Track> = coroutineScope {
         val mixes = seeds.map { seed ->
             async { listOf(seed) + runCatching { radio(seed.id) }.getOrDefault(emptyList()) }
         }.awaitAll()

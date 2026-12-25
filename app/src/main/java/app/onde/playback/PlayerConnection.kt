@@ -112,16 +112,20 @@ class PlayerConnection(private val app: OndeApp) {
         app.messages.tryEmit("Radio lancée à partir de « ${track.title} »")
     }
 
-    fun startRadio(query: String) {
+    fun startRadio(query: String) = launchRadio(query) { app.youtube.radioForQuery(query) }
+
+    fun startRadio(style: String, seeds: List<String>) = launchRadio(style) { app.youtube.radioForSeeds(seeds) }
+
+    private fun launchRadio(name: String, load: suspend () -> List<Track>) {
         radioJob?.cancel()
         radioJob = scope.launch {
             radioLoading.value = true
             try {
-                val tracks = app.youtube.radioForQuery(query)
+                val tracks = load()
                 if (tracks.isEmpty()) app.messages.tryEmit("Aucun titre trouvé pour cette radio")
                 else {
                     radioJob = null
-                    play(tracks, radio = "Radio · $query")
+                    play(tracks, radio = "Radio · $name")
                 }
             } catch (e: CancellationException) {
                 throw e
