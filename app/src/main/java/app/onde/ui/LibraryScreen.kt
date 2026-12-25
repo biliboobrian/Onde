@@ -54,7 +54,7 @@ fun LibraryScreen(onPlaylist: (Long) -> Unit) {
             }
         }
         if (tab == Tab.Playlists) ExtendedFloatingActionButton(
-            { creating = true }, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = BottomSpace),
+            { creating = true }, Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = BottomSpace),
         ) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null); Text("Créer", Modifier.padding(start = 12.dp)) }
     }
     if (creating) NameDialog("Nouvelle playlist", "", "Créer", { creating = false }) { name ->

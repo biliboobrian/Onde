@@ -39,8 +39,9 @@ import coil3.size.Size
 val CoverShape = RoundedCornerShape(12.dp)
 val Gutter = 24.dp
 
-/** Place réservée en bas des listes pour le mini-lecteur et la barre de navigation. */
-val BottomSpace = 64.dp + 64.dp + 24.dp
+/** Place réservée en bas des listes : mini-lecteur, barre d'onglets et barre système (gestes ou trois boutons). */
+val BottomSpace: Dp
+    @Composable get() = 64.dp + 64.dp + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 fun formatTime(ms: Long): String {
     val s = ms.coerceAtLeast(0) / 1000
