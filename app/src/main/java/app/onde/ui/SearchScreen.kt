@@ -2,6 +2,8 @@ package app.onde.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,9 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,16 +90,22 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val focus = LocalFocusManager.current
-    var focused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Distinct du focus, que le système peut rendre au champ juste après la validation.
+    var editing by remember { mutableStateOf(false) }
+    val touches = remember { MutableInteractionSource() }
+    LaunchedEffect(touches) { touches.interactions.collect { if (it is PressInteraction.Release) editing = true } }
     val recent by app.settings.searches.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
-    val submit = { q: String -> focus.clearFocus(); model.submit(app, q) }
-    BackHandler(focused) { focus.clearFocus() }
+    val stopEditing = { editing = false; keyboard?.hide(); focus.clearFocus() }
+    val submit = { q: String -> if (q.isNotBlank()) { stopEditing(); model.submit(app, q) } }
+    BackHandler(editing) { stopEditing() }
 
     Column(Modifier.statusBarsPadding()) {
         TextField(
-            model.text, { model.type(app, it) },
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { focused = it.isFocused },
+            model.text, { editing = true; model.type(app, it) },
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            interactionSource = touches,
             placeholder = { Text("Titres, artistes, albums…") },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
@@ -112,7 +120,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             ),
         )
-        if (focused || model.query.isEmpty()) {
+        if (editing || model.query.isEmpty()) {
             val history = model.text.isBlank()
             LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = BottomSpace)) {
                 if (history && recent.isEmpty()) item {

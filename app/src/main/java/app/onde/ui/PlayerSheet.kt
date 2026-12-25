@@ -123,6 +123,7 @@ fun PlayerSheet(progress: Animatable<Float, AnimationVector1D>, bottomBar: Dp) {
                             Animatable(swipe).animateTo(0f) { swipe = value }
                         },
                     ),
+                fullSize = true,
             )
 
             if (p < 0.5f) MiniControls(state, Modifier.alpha(1 - p * 2))

@@ -45,7 +45,7 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
     val network by app.network.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
     // Une radio par artiste écouté ou aimé.
-    val seeds = remember(history, most, liked) { (most + liked.take(20) + history).distinctBy { it.artist }.take(12) }
+    val seeds = remember(history, most, liked) { (most + liked.take(20) + history).filter { it.duration < 15 * 60 }.distinctBy { it.artist }.take(12) }
 
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {

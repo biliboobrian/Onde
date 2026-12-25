@@ -100,7 +100,7 @@ class YouTube(private val http: OkHttpClient) {
 
     /** Radio construite à partir d'une recherche : on entrelace les mix des meilleurs résultats. */
     suspend fun radioForQuery(query: String): List<Track> = coroutineScope {
-        val seeds = search(query, SearchFilter.Songs).tracks.take(3)
+        val seeds = search(query, SearchFilter.Songs).tracks.run { filter { it.isSong() }.ifEmpty { this } }.take(3)
         val mixes = seeds.map { seed ->
             async { listOf(seed) + runCatching { radio(seed.id) }.getOrDefault(emptyList()) }
         }.awaitAll()

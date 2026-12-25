@@ -19,9 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.Track
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Size
 
 val CoverShape = RoundedCornerShape(12.dp)
 val Gutter = 24.dp
@@ -52,14 +56,27 @@ fun countLabel(tracks: List<Track>): String {
 fun titles(n: Int) = if (n > 1) "$n titres" else "$n titre"
 
 @Composable
-fun Cover(url: String?, modifier: Modifier = Modifier, fallback: ImageVector = Icons.Rounded.MusicNote) {
+fun Cover(
+    url: String?, modifier: Modifier = Modifier, fallback: ImageVector = Icons.Rounded.MusicNote,
+    /** Charge l'image en pleine définition, pour une pochette affichée petite puis agrandie. */
+    fullSize: Boolean = false,
+) {
+    val context = LocalContext.current
     Box(
         modifier.clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         Icon(fallback, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
         if (!url.isNullOrEmpty())
-            AsyncImage(url, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            AsyncImage(
+                remember(url, fullSize) {
+                    ImageRequest.Builder(context).data(url).apply { if (fullSize) size(Size.ORIGINAL) }.build()
+                },
+                null,
+                // Les miniatures « hqdefault » (4:3) ont des bandes noires en haut et en bas : on zoome pour les sortir du cadre.
+                Modifier.matchParentSize().scale(if ("hqdefault" in url) 1.35f else 1f),
+                contentScale = ContentScale.Crop,
+            )
     }
 }
 
