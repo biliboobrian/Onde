@@ -1,0 +1,99 @@
+name: Surveillance YouTube
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: surveillance
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  ONDE_LIVE: "1"
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Tester YouTube avec la version actuelle
+        id: actuel
+        env:
+          ONDE_REPORT: ${{ runner.temp }}/actuel.txt
+        run: |
+          if ./gradlew --no-configuration-cache :app:testDebugUnitTest --rerun --tests '*YouTubeLiveTest*'; then etat=ok
+          elif [ -f "$ONDE_REPORT" ]; then etat=$(head -1 "$ONDE_REPORT")
+          else echo "::error::La compilation a échoué"; exit 1; fi
+          echo "etat=$etat" >> "$GITHUB_OUTPUT"
+          if [ "$etat" = refuse ]; then echo "::warning::YouTube refuse les serveurs de GitHub : aucune conclusion possible aujourd'hui"; fi
+
+      - name: Chercher une nouvelle version de NewPipeExtractor
+        id: maj
+        run: |
+          actuelle=$(grep -oP 'NewPipeExtractor:\K[^"]+' app/build.gradle.kts)
+          derniere=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest -q .tag_name)
+          if ! [[ "$derniere" =~ ^v[0-9.]+$ ]]; then echo "::error::Version inattendue"; exit 1; fi
+          branche="newpipe-$derniere"
+          if [ "$actuelle" = "$derniere" ] || git ls-remote --exit-code --heads origin "$branche" > /dev/null; then exit 0; fi
+          { echo "derniere=$derniere"; echo "actuelle=$actuelle"; echo "branche=$branche"; } >> "$GITHUB_OUTPUT"
+
+      - name: Essayer cette nouvelle version
+        id: essai
+        if: steps.maj.outputs.derniere
+        env:
+          ONDE_REPORT: ${{ runner.temp }}/essai.txt
+          DERNIERE: ${{ steps.maj.outputs.derniere }}
+          BRANCHE: ${{ steps.maj.outputs.branche }}
+        run: |
+          sed -i "s|\(NewPipeExtractor:\)[^\"]*|\1$DERNIERE|" app/build.gradle.kts
+          if ./gradlew --no-configuration-cache :app:testDebugUnitTest --rerun; then etat=ok
+          elif [ -f "$ONDE_REPORT" ]; then etat=$(head -1 "$ONDE_REPORT")
+          else etat=compilation; fi
+          echo "etat=$etat" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCHE"
+          git commit -am "Met à jour NewPipeExtractor en $DERNIERE"
+          git push origin "$BRANCHE"
+
+      - name: Prévenir par un ticket
+        env:
+          ETAT: ${{ steps.actuel.outputs.etat }}
+          ESSAI: ${{ steps.essai.outputs.etat }}
+          ACTUELLE: ${{ steps.maj.outputs.actuelle }}
+          DERNIERE: ${{ steps.maj.outputs.derniere }}
+          BRANCHE: ${{ steps.maj.outputs.branche }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          panne="La lecture YouTube est cassée"
+          ouvert=$(gh issue list --state open --search "\"$panne\" in:title" --json number -q '.[0].number // empty')
+          if [ "$ETAT" = casse ] && [ -z "$ouvert" ]; then
+            { echo "Le test quotidien échoue : [détails]($RUN)."; echo; echo '```'; tail -n +2 "$RUNNER_TEMP/actuel.txt" | head -20; echo '```'; } > panne.md
+            gh issue create --title "$panne" --body-file panne.md
+          elif [ "$ETAT" = ok ] && [ -n "$ouvert" ]; then
+            gh issue close "$ouvert" --comment "Le test quotidien passe à nouveau : $RUN"
+          fi
+          if [ -n "$DERNIERE" ]; then
+            case "$ESSAI" in
+              ok) avis="Les tests passent avec cette version, YouTube compris." ;;
+              refuse) avis="Elle compile, mais YouTube a refusé le serveur de test : à essayer sur un téléphone." ;;
+              *) avis="Attention, les tests échouent avec cette version ($ESSAI) : [détails]($RUN)." ;;
+            esac
+            {
+              echo "NewPipeExtractor $ACTUELLE → $DERNIERE. $avis"; echo
+              echo "[Voir et fusionner la mise à jour]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BRANCHE?expand=1), puis publier un nouveau tag."
+            } > maj.md
+            gh issue create --title "NewPipeExtractor $DERNIERE est disponible" --body-file maj.md
+          fi

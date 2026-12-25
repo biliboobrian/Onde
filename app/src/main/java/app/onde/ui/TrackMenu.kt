@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 class Sheets {
     var menu by mutableStateOf<Track?>(null)
     var removeFrom by mutableStateOf<Long?>(null)
+    /** Ouvre la page d'un artiste, depuis n'importe où. */
+    var openArtist: (String) -> Unit = {}
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
 
     fun open(track: Track, playlistId: Long? = null) { removeFrom = playlistId; menu = track }
@@ -86,11 +88,15 @@ private fun TrackMenu(track: Track, sheets: Sheets) {
                 if (offline) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                 if (offline) "Ne plus garder hors-ligne" else "Garder hors-ligne",
             ) { app.scope.launch { app.library.setOffline(track, !offline) }; close() }
+            if (track.artist.isNotEmpty()) MenuItem(Icons.Rounded.Person, "Voir ${track.artist}") { close(); sheets.openArtist(track.artist) }
             sheets.removeFrom?.let { id ->
                 MenuItem(Icons.Rounded.RemoveCircleOutline, "Retirer de la playlist") {
                     app.scope.launch { app.library.removeFromPlaylist(id, track.id) }; close()
                 }
             }
+            MenuItem(Icons.Rounded.ThumbDown, "Ne plus proposer ce titre") { app.player.block(track, wholeArtist = false); close() }
+            if (track.artist.isNotEmpty())
+                MenuItem(Icons.Rounded.PersonOff, "Ne plus proposer ${track.artist}") { app.player.block(track, wholeArtist = true); close() }
             MenuItem(Icons.Rounded.Share, "Partager") {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, YouTube.watchUrl(track.id))
                 context.startActivity(Intent.createChooser(send, null))

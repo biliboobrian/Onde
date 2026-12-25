@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.onde.OndeApp
 import app.onde.data.SearchFilter
 import app.onde.data.SearchResults
+import app.onde.data.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 
 sealed interface Load<out T> {
     data object Pending : Load<Nothing>
-    data object Failed : Load<Nothing>
+    data class Failed(val message: String) : Load<Nothing>
     data class Done<T>(val value: T) : Load<T>
 }
 
@@ -80,7 +81,7 @@ class SearchModel : ViewModel() {
         searchJob = viewModelScope.launch {
             results[f] = try { Load.Done(app.youtube.search(query, f)) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { Load.Failed }
+            catch (e: Exception) { Load.Failed(errorText(e)) }
         }
     }
 }
@@ -161,8 +162,8 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
             }
             when (val state = model.results[model.filter]) {
                 null, Load.Pending -> item { Loading() }
-                Load.Failed -> item {
-                    Message(Icons.Rounded.CloudOff, "Recherche impossible", "Vérifie ta connexion puis réessaie.", "Réessayer") { model.load(app) }
+                is Load.Failed -> item {
+                    Message(Icons.Rounded.CloudOff, "Recherche impossible", state.message, "Réessayer") { model.load(app) }
                 }
                 is Load.Done -> {
                     val r = state.value

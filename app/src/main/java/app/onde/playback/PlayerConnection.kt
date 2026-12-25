@@ -7,7 +7,12 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.onde.OndeApp
+import app.onde.data.Blocked
 import app.onde.data.Track
+import app.onde.data.blockedArtistKey
+import app.onde.data.blockedTrackKey
+import app.onde.data.errorText
+import app.onde.data.isBlocked
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -112,9 +117,9 @@ class PlayerConnection(private val app: OndeApp) {
         app.messages.tryEmit("Radio lancée à partir de « ${track.title} »")
     }
 
-    fun startRadio(query: String) = launchRadio(query) { app.youtube.radioForQuery(query) }
+    fun startRadio(query: String) = launchRadio(query) { app.radios.forQuery(query) }
 
-    fun startRadio(style: String, seeds: List<String>) = launchRadio(style) { app.youtube.radioForSeeds(seeds) }
+    fun startRadio(style: String, seeds: List<String>) = launchRadio(style) { app.radios.forStyle(seeds) }
 
     private fun launchRadio(name: String, load: suspend () -> List<Track>) {
         radioJob?.cancel()
@@ -129,8 +134,8 @@ class PlayerConnection(private val app: OndeApp) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                app.messages.tryEmit("Impossible de lancer la radio : vérifie ta connexion")
+            } catch (e: Exception) {
+                app.messages.tryEmit(errorText(e))
             } finally {
                 radioLoading.value = false
             }
@@ -160,6 +165,19 @@ class PlayerConnection(private val app: OndeApp) {
     fun jumpTo(index: Int) = command { seekToDefaultPosition(index); prepare(); play() }
     fun move(from: Int, to: Int) = command { moveMediaItem(from, to) }
     fun removeAt(index: Int) = command { removeMediaItem(index) }
+
+    /** Écarte un titre ou son artiste des radios, et le retire de ce qui va être joué. */
+    fun block(track: Track, wholeArtist: Boolean) {
+        val key = if (wholeArtist) blockedArtistKey(track.artist) else blockedTrackKey(track)
+        val label = if (wholeArtist) track.artist else "${track.title} · ${track.artist}"
+        app.scope.launch { app.library.block(Blocked(key, label)) }
+        controller?.let { c ->
+            val blocked = setOf(key)
+            for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) if (c.getMediaItemAt(i).toTrack().isBlocked(blocked)) c.removeMediaItem(i)
+            if (c.currentMediaItem?.toTrack()?.isBlocked(blocked) == true && c.hasNextMediaItem()) c.seekToNextMediaItem()
+        }
+        app.messages.tryEmit("« ${if (wholeArtist) track.artist else track.title} » ne sera plus proposé")
+    }
 
     fun cycleRepeat() = command {
         repeatMode = when (repeatMode) {

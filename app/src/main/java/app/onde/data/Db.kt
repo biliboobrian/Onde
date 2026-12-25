@@ -1,6 +1,8 @@
 package app.onde.data
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tracks")
@@ -15,7 +17,13 @@ data class Track(
     val offline: Boolean = false,
     val playedAt: Long = 0,
     val plays: Int = 0,
+    /** Volume perçu en LUFS, mesuré une fois le titre en cache. */
+    val loudness: Float? = null,
 )
+
+/** Titre ou artiste à ne plus proposer dans les radios ; voir [blockedTrackKey] et [blockedArtistKey]. */
+@Entity(tableName = "blocked")
+data class Blocked(@PrimaryKey val key: String, val label: String, val createdAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "playlists")
 data class Playlist(
@@ -98,6 +106,25 @@ abstract class LibraryDao {
     )
     abstract fun pinnedIds(withLiked: Boolean): Flow<List<String>>
 
+    @Query("SELECT loudness FROM tracks WHERE id = :id")
+    abstract suspend fun loudness(id: String): Float?
+
+    @Query("UPDATE tracks SET loudness = :lufs WHERE id = :id")
+    abstract suspend fun setLoudness(id: String, lufs: Float)
+
+    // --- Titres et artistes écartés ---
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun block(blocked: Blocked)
+
+    @Query("DELETE FROM blocked WHERE `key` = :key")
+    abstract suspend fun unblock(key: String)
+
+    @Query("SELECT * FROM blocked ORDER BY createdAt DESC")
+    abstract fun blocked(): Flow<List<Blocked>>
+
+    @Query("SELECT `key` FROM blocked")
+    abstract suspend fun blockedKeys(): List<String>
+
     // --- Playlists ---
     @Query(
         """SELECT p.id, p.name, p.offline,
@@ -161,7 +188,14 @@ abstract class LibraryDao {
         trackIds.forEachIndexed { i, trackId -> setPosition(id, trackId, i) }
 }
 
-@Database(entities = [Track::class, Playlist::class, PlaylistTrack::class], version = 1, exportSchema = false)
+@Database(entities = [Track::class, Playlist::class, PlaylistTrack::class, Blocked::class], version = 2, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `tracks` ADD COLUMN `loudness` REAL")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `blocked` (`key` TEXT NOT NULL, `label` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+    }
 }

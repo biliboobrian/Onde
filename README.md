@@ -6,6 +6,9 @@ Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface ins
 - Radios de titres similaires, à partir d'un titre ou d'une recherche
 - Playlists : création, réorganisation, import d'albums, mode hors-ligne
 - Cache pour les coupures réseau : préchargement des prochains titres et bascule sur les titres en cache
+- « Préparer un trajet » : plusieurs heures de musique téléchargées d'un coup
+- Pages artiste, volume homogène entre les titres, titres et artistes à ne plus proposer
+- Export et import de la bibliothèque
 
 ## Compiler
 
@@ -17,7 +20,7 @@ L'APK est créé dans `app/build/outputs/apk/debug/`.
 
 ## En cas de panne de lecture
 
-YouTube change régulièrement. Mettre à jour la version de NewPipeExtractor dans `app/build.gradle.kts` suffit en général.
+YouTube change régulièrement. Mettre à jour la version de NewPipeExtractor dans `app/build.gradle.kts` suffit en général. Le workflow « Surveillance YouTube » teste la lecture chaque jour, ouvre un ticket en cas de panne et prépare une branche quand une nouvelle version sort.
 
 ## Publier une version
 
@@ -25,3 +28,7 @@ YouTube change régulièrement. Mettre à jour la version de NewPipeExtractor da
     git push origin v1.2.3
 
 GitHub Actions compile l'APK signé et crée la release. Un suffixe (`v1.2.3-beta1`) donne une préversion. La clé de signature est dans les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` et `KEY_ALIAS` du dépôt.
+
+## Licence
+
+[GPL-3.0](LICENSE), comme NewPipeExtractor dont l'app dépend. Projet indépendant, sans lien avec YouTube ni Echo.

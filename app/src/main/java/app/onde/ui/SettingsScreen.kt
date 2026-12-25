@@ -1,21 +1,28 @@
 package app.onde.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.BuildConfig
+import app.onde.data.Backup
 import app.onde.data.Pref
 import app.onde.data.ThemeMode
 import app.onde.data.UpdateState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f) else "$mb Mo"
@@ -26,6 +33,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val s = app.settings
     val scope = rememberCoroutineScope()
     val cache by app.cache.status.collectAsStateWithLifecycle()
+    val blocked by remember { app.library.blocked() }.collectAsStateWithLifecycle(emptyList())
     val limit by s.cacheLimitMb.flow.collectAsStateWithLifecycle()
     val auto = (cache.bytes - cache.pinnedBytes) / (1024 * 1024)
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
@@ -54,6 +62,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         item { Section("Lecture") }
         item { Toggle("Enchaîner avec des titres similaires", "Quand la file d'attente se termine", s.autoplay) }
+        item { Toggle("Volume homogène", "Tous les titres sonnent au même niveau ; monte un peu le son général", s.evenVolume) }
         item { Toggle("Haute qualité", "Environ 160 kbit/s au lieu de 70 ; s'applique aux nouveaux titres", s.highQuality) }
 
         item { Section("Apparence") }
@@ -65,11 +74,49 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Updates() }
         item { Toggle("Vérifier automatiquement", "À l'ouverture de l'app, au plus deux fois par jour", s.autoUpdate) }
 
+        if (blocked.isNotEmpty()) {
+            item { Section("Titres et artistes écartés des radios") }
+            items(blocked, { it.key }) { b ->
+                Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(b.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton({ scope.launch { app.library.unblock(b.key) } }) { Text("Rétablir") }
+                }
+            }
+        }
+
         item { Section("Données") }
+        item { BackupButtons() }
         item {
             TextButton({ scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } },
                 Modifier.padding(horizontal = 12.dp)) { Text("Effacer l'historique") }
         }
+    }
+}
+
+@Composable
+private fun BackupButtons() {
+    val app = LocalApp.current
+    val resolver = LocalContext.current.contentResolver
+    // Tout tourne dans la portée de l'app : quitter l'écran n'interrompt pas l'opération.
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) app.scope.launch(Dispatchers.IO) {
+            val done = runCatching {
+                val text = Backup(app.library).export()
+                resolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+            }
+            app.messages.emit(if (done.isSuccess) "Bibliothèque exportée" else "Export impossible")
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) app.scope.launch(Dispatchers.IO) {
+            val result = runCatching { Backup(app.library).import(resolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) }
+            app.messages.emit(result.fold({ "Importé : ${it.playlists} playlists et ${it.liked} favoris" }, { "Ce fichier n'est pas une sauvegarde d'Onde valide" }))
+        }
+    }
+    Labels("Sauvegarde", "Playlists, favoris et titres écartés, dans un fichier", Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+    Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ export.launch("onde-sauvegarde.json") }) { Text("Exporter") }
+        FilledTonalButton({ import.launch(arrayOf("*/*")) }) { Text("Importer") }
     }
 }
 

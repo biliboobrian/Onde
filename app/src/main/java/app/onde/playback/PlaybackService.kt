@@ -18,7 +18,9 @@ import androidx.media3.session.MediaSessionService
 import app.onde.MainActivity
 import app.onde.OndeApp
 import app.onde.data.FormatGoneException
+import app.onde.data.RateLimitedException
 import app.onde.data.Settings
+import app.onde.data.key
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -27,8 +29,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -42,6 +46,7 @@ class PlaybackService : MediaSessionService() {
     private var extendJob: Job? = null
     private var prefetchJob: Job? = null
     private var historyJob: Job? = null
+    private var volumeJob: Job? = null
     private var exhaustedSeed: String? = null
     private var failures = 0
     private var waitingForNetwork = false
@@ -97,6 +102,7 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             historyJob?.cancel()
             if (item == null) return
+            adjustVolume()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !app.network.online &&
                 item.mediaId !in app.cache.status.value.complete && playFromCache()
             ) return
@@ -129,6 +135,7 @@ class PlaybackService : MediaSessionService() {
         val causes = generateSequence<Throwable>(error) { it.cause }
         when {
             causes.any { it is FormatGoneException } && failures++ < 3 -> { app.cache.remove(item.mediaId); player.prepare() }
+            app.network.online && causes.any { it is RateLimitedException } && playFromCache() -> {}
             !app.network.online -> if (!playFromCache()) {
                 waitingForNetwork = true
                 app.messages.tryEmit("Pas de réseau : la lecture reprendra toute seule")
@@ -162,7 +169,7 @@ class PlaybackService : MediaSessionService() {
         if (candidates.isEmpty()) return false
         scope.launch {
             val track = app.library.tracks(candidates.shuffled().take(1)).firstOrNull() ?: return@launch
-            app.messages.tryEmit("Pas de réseau : lecture des titres en cache")
+            app.messages.tryEmit(if (app.network.online) "YouTube limite ta connexion : lecture du cache" else "Pas de réseau : lecture des titres en cache")
             val index = player.currentMediaItemIndex
             player.addMediaItem(index, track.toMediaItem())
             player.seekTo(index, 0)
@@ -181,9 +188,8 @@ class PlaybackService : MediaSessionService() {
         if (seed == exhaustedSeed) return
         extendJob = scope.launch {
             try {
-                val similar = app.youtube.radio(seed)
-                val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                val fresh = similar.filter { it.id !in known }
+                val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toTrack().key }.toSet()
+                val fresh = app.radios.similar(seed, known)
                 if (fresh.isEmpty()) { exhaustedSeed = seed; return@launch }
                 app.library.remember(fresh)
                 // La file a pu être remplacée pendant la requête.
@@ -210,11 +216,36 @@ class PlaybackService : MediaSessionService() {
                 app.network.flow.first { it.online && (!it.metered || app.settings.prefetchOnMobile.value) }
                 try {
                     app.cache.fetch(id)
+                    if (app.settings.evenVolume.value) loudnessOf(id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     delay(2_000)
                 }
+            }
+        }
+    }
+
+    /** Volume déjà mesuré, ou mesuré maintenant si le titre est en cache. */
+    private suspend fun loudnessOf(id: String): Float? = app.scope.async {
+        // Dans la portée de l'app : passer au titre suivant ne fait pas perdre la mesure en cours.
+        app.library.loudness(id) ?: app.loudness.measure(id)?.also { app.library.setLoudness(id, it) }
+    }.await()
+
+    private fun adjustVolume() {
+        volumeJob?.cancel()
+        val id = player.currentMediaItem?.mediaId ?: return
+        volumeJob = scope.launch {
+            app.settings.evenVolume.flow.collectLatest { on ->
+                if (!on) { player.volume = 1f; return@collectLatest }
+                val known = app.library.loudness(id)
+                player.volume = volumeFor(known)
+                if (known != null) return@collectLatest
+                // Titre pas encore mesuré : on attend qu'il soit en cache, puis on ajuste en douceur.
+                app.cache.status.first { id in it.complete }
+                val target = volumeFor(loudnessOf(id))
+                val start = player.volume
+                for (step in 1..20) { player.volume = start + (target - start) * step / 20; delay(100) }
             }
         }
     }

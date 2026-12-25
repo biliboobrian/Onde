@@ -1,0 +1,74 @@
+package app.onde
+
+import app.onde.data.Track
+import app.onde.data.Updater.Companion.isNewer
+import app.onde.data.artistKey
+import app.onde.data.artistName
+import app.onde.data.blockedArtistKey
+import app.onde.data.isBlocked
+import app.onde.data.songKey
+import app.onde.playback.LoudnessMeter
+import app.onde.playback.volumeFor
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
+
+class LogicTest {
+    @Test fun `le clip et la version album sont le même morceau`() {
+        val album = songKey("Wake Up Romeo", "Caro Emerald")
+        assertEquals(album, songKey("Caro Emerald - Wake Up Romeo (Official Live Video)".replace("Live ", ""), "caroemerald"))
+        assertEquals(songKey("L'enfer", "Stromae"), songKey("Stromae - L’enfer (Official Video)", "StromaeVEVO"))
+        assertEquals(songKey("Instant Crush", "Daft Punk"), songKey("Instant Crush (feat. Julian Casablancas)", "Daft Punk"))
+        assertEquals(songKey("Dreams", "Fleetwood Mac"), songKey("Dreams (2004 Remaster)", "Fleetwood Mac"))
+        assertEquals(songKey("Dreams", "Fleetwood Mac"), songKey("Dreams - 2004 Remaster", "Fleetwood Mac"))
+    }
+
+    @Test fun `un remix, un live ou une reprise restent distincts`() {
+        val original = songKey("Dreams", "Fleetwood Mac")
+        assertNotEquals(original, songKey("Dreams (Gigamesh Remix)", "Fleetwood Mac"))
+        assertNotEquals(original, songKey("Dreams (Official Live Video)", "Fleetwood Mac"))
+        assertNotEquals(original, songKey("Dreams", "The Cranberries"))
+        assertNotEquals(songKey("Rock & Roll (Part 1)", "X"), songKey("Rock & Roll (Part 2)", "X"))
+    }
+
+    @Test fun `les titres entièrement entre parenthèses ou non latins gardent une clé`() {
+        assertNotEquals(songKey("(Official Video)", "X"), songKey("(Audio)", "X"))
+        assertNotEquals(songKey("夜に駆ける", "YOASOBI"), songKey("アイドル", "YOASOBI"))
+        assertEquals("beyonce", artistKey("Beyoncé"))
+        assertEquals(artistKey("Modjo"), artistKey("ModjoOfficial"))
+    }
+
+    @Test fun `nom d'artiste d'après la chaîne`() {
+        assertEquals("Modjo", artistName("ModjoOfficial"))
+        assertEquals("Caravan Palace", artistName("CaravanPalace"))
+        assertEquals("Daft Punk", artistName("DaftPunkVEVO"))
+        for (name in listOf("OutKast", "Daft Punk", "MGMT", "deadmau5", "VEVO")) assertEquals(name, artistName(name))
+    }
+
+    @Test fun `bloquer un artiste couvre ses duos`() {
+        val blocked = setOf(blockedArtistKey("Pharrell Williams"))
+        assertTrue(Track("1", "Happy", "Pharrell Williams", 200, "").isBlocked(blocked))
+        assertTrue(Track("2", "Get Lucky", "Daft Punk & Pharrell Williams", 200, "").isBlocked(blocked))
+        assertFalse(Track("3", "Da Funk", "Daft Punk", 200, "").isBlocked(blocked))
+    }
+
+    @Test fun `comparaison des versions`() {
+        assertTrue(isNewer("1.10.0", "1.9.2"))
+        assertTrue(isNewer("1.0.1", "1.0"))
+        assertFalse(isNewer("1.0.0", "1.0"))
+        assertFalse(isNewer("1.2.0", "1.2.1"))
+        assertTrue(isNewer("1.2.0", "1.2.0-beta1"))
+    }
+
+    /** Référence de la norme : un sinus stéréo de 997 Hz à -23 dBFS mesure -23 LUFS. */
+    @Test fun `mesure du volume`() {
+        val amplitude = Math.pow(10.0, -23 / 20.0)
+        val samples = FloatArray(48000 * 5 * 2) { (amplitude * sin(2 * PI * 997 * (it / 2) / 48000)).toFloat() }
+        val lufs = LoudnessMeter().apply { add(samples, 2, 48000) }.result()!!
+        assertEquals(-23f, lufs, 0.1f)
+        assertNull(LoudnessMeter().apply { add(FloatArray(96000), 2, 48000) }.result())
+        assertEquals(1f, volumeFor(-20f), 0.001f)
+        assertEquals(0.5f, volumeFor(-10f), 0.01f)
+    }
+}

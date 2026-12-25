@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -20,6 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.onde.ui.*
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as OndeApp
@@ -86,11 +90,20 @@ private fun App() {
                     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     val barHeight = 64.dp + inset
 
+                    val scope = rememberCoroutineScope()
+                    sheets.openArtist = { name ->
+                        scope.launch { progress.animateTo(0f) }
+                        nav.navigate("artist/${Uri.encode(name)}") { launchSingleTop = true }
+                    }
+
                     NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
                         val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
                         composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, openPlaylist) { nav.navigateRoot(Root.Library) } }
                         composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
                         composable(Root.Library.route) { LibraryScreen(openPlaylist) }
+                        composable("artist/{name}") { entry ->
+                            ArtistScreen(entry.arguments!!.getString("name")!!, { nav.popBackStack() }, sheets.openArtist) { nav.navigate("remote/${Uri.encode(it)}") }
+                        }
                         composable("settings") { SettingsScreen { nav.popBackStack() } }
                         composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!.toLong()) { nav.popBackStack() } }
                         composable("remote/{url}") { entry ->
@@ -99,6 +112,13 @@ private fun App() {
                             }
                         }
                     }
+
+                    // Garde l'heure et la batterie lisibles quand le contenu défile dessous.
+                    val tint = MaterialTheme.colorScheme.background
+                    Spacer(
+                        Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                            .background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0.85f), 1f to Color.Transparent))
+                    )
 
                     val route = nav.currentBackStackEntryAsState().value?.destination?.route
                     var root by remember { mutableStateOf(Root.Home) }
@@ -112,7 +132,13 @@ private fun App() {
                     }
 
                     OndeTheme(seed) { PlayerSheet(progress, barHeight) }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp))
+                    // En haut quand le lecteur est ouvert, pour ne pas masquer ses commandes.
+                    val expanded by remember { derivedStateOf { progress.value > 0.5f } }
+                    SnackbarHost(
+                        snackbar,
+                        if (expanded) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
+                        else Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp),
+                    )
                     SheetHost(sheets)
                     UpdateDialog()
                 }

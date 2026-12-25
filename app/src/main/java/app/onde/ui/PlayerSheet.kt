@@ -207,6 +207,7 @@ private fun PlayButton(state: PlayerState, box: Dp, icon: Dp) {
 private fun FullControls(state: PlayerState) {
     val app = LocalApp.current
     val player = app.player
+    val sheets = LocalSheets.current
     val track = state.track!!
     val saved by remember(track.id) { app.library.track(track.id) }.collectAsStateWithLifecycle(null)
     val liked = (saved?.likedAt ?: 0) > 0
@@ -219,7 +220,8 @@ private fun FullControls(state: PlayerState) {
         Row(Modifier.padding(start = Gutter, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(track.title, Modifier.basicMarquee(), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(track.artist, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, Modifier.clickable(enabled = track.artist.isNotEmpty()) { sheets.openArtist(track.artist) },
+                    fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton({ app.scope.launch { app.library.setLiked(track, !liked) } }, Modifier.size(56.dp)) {
                 Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -279,6 +281,7 @@ private fun BottomActions(onQueue: () -> Unit) {
             Text("File d'attente", Modifier.padding(start = 8.dp))
         }
         Row {
+            IconButton({ app.player.block(track, wholeArtist = false) }) { Icon(Icons.Rounded.ThumbDown, "Ne plus proposer ce titre") }
             IconButton({ app.player.startRadio(track) }) { Icon(Icons.Rounded.Sensors, "Radio similaire") }
             IconButton({ sheets.addToPlaylist = listOf(track) }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Ajouter à une playlist") }
             IconButton({ app.scope.launch { app.library.setOffline(track, !offline) } }) {

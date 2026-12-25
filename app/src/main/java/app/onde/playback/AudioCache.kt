@@ -77,6 +77,12 @@ class AudioCache(private val app: OndeApp) {
         return length > 0 && cache.isCached(id, 0, length)
     }
 
+    fun lengthOf(id: String): Long? = ContentMetadata.getContentLength(cache.getContentMetadata(id)).takeIf { it > 0 }
+
+    /** Lecture du cache seul, sans jamais toucher au réseau. */
+    fun offlineSource(): DataSource = CacheDataSource.Factory().setCache(cache)
+        .setCacheKeyFactory { it.uri.lastPathSegment!! }.setUpstreamDataSourceFactory(null).setCacheWriteDataSinkFactory(null).createDataSource()
+
     /** Format des octets déjà en cache : mélanger deux formats rendrait le fichier illisible. */
     fun itagOf(id: String): Int? {
         if (cache.getCachedSpans(id).isEmpty()) return null

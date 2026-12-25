@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 et moins. Le cache dépasserait la limite de 25 Mo et empêcherait toute la sauvegarde. -->
+<full-backup-content>
+    <exclude domain="file" path="audio" />
+    <exclude domain="file" path="covers" />
+    <exclude domain="database" path="exoplayer_internal.db" />
+</full-backup-content>

@@ -28,6 +28,7 @@ class Settings(context: Context) {
     val offlineFallback = bool("offlineFallback", true)
     val keepLikedOffline = bool("keepLikedOffline", false)
     val autoplay = bool("autoplay", true)
+    val evenVolume = bool("evenVolume", true)
     val highQuality = bool("highQuality", true)
     val amoled = bool("amoled", false)
     val coverColors = bool("coverColors", true)

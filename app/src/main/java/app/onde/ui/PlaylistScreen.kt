@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.RemotePlaylist
 import app.onde.data.Track
+import app.onde.data.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -49,7 +50,7 @@ private fun Header(title: String, subtitle: String, cover: String?, tracks: List
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit) = FilledTonalIconButton(onBack, Modifier.statusBarsPadding().padding(12.dp)) {
+fun BackButton(onBack: () -> Unit) = FilledTonalIconButton(onBack, Modifier.statusBarsPadding().padding(12.dp)) {
     Icon(Icons.Rounded.ArrowBackIosNew, "Retour", Modifier.size(20.dp))
 }
 
@@ -121,13 +122,13 @@ fun RemotePlaylistScreen(url: String, onBack: () -> Unit, onSaved: (Long) -> Uni
     var attempt by remember { mutableIntStateOf(0) }
     val state by produceState<Load<Pair<RemotePlaylist, List<Track>>>>(Load.Pending, url, attempt) {
         value = Load.Pending
-        value = try { Load.Done(app.youtube.playlist(url)) } catch (e: CancellationException) { throw e } catch (_: Exception) { Load.Failed }
+        value = try { Load.Done(app.youtube.playlist(url)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(errorText(e)) }
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             Load.Pending -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            Load.Failed -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Message(Icons.Rounded.CloudOff, "Chargement impossible", "Vérifie ta connexion puis réessaie.", "Réessayer") { attempt++ }
+            is Load.Failed -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Message(Icons.Rounded.CloudOff, "Chargement impossible", s.message, "Réessayer") { attempt++ }
             }
             is Load.Done -> {
                 val (info, tracks) = s.value

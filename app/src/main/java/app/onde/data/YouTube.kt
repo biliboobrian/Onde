@@ -1,8 +1,8 @@
 package app.onde.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
@@ -14,7 +14,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -37,12 +37,27 @@ enum class SearchFilter(val label: String, val key: String) {
 
 data class RemotePlaylist(val url: String, val name: String, val author: String, val cover: String)
 
+/** [related] : un titre représentatif par artiste proche. */
+data class Artist(
+    val name: String, val picture: String, val songs: List<Track>, val albums: List<RemotePlaylist>, val related: List<Track>,
+)
+
 data class SearchResults(val tracks: List<Track> = emptyList(), val playlists: List<RemotePlaylist> = emptyList())
 
 data class AudioSource(val url: String, val itag: Int, val expiresAt: Long)
 
 /** Le format déjà en cache n'est plus proposé par YouTube : le fichier partiel est inutilisable. */
 class FormatGoneException : IOException("Format audio indisponible")
+
+/** YouTube refuse temporairement les requêtes de cette connexion. */
+class RateLimitedException : IOException("YouTube limite temporairement ta connexion")
+
+fun errorText(e: Throwable): String {
+    val causes = generateSequence(e) { it.cause }
+    return if (causes.any { it is RateLimitedException || it is SignInConfirmNotBotException })
+        "YouTube limite temporairement ta connexion : attends un peu ou change de réseau"
+    else "Impossible de joindre YouTube : vérifie ta connexion"
+}
 
 /** Tout ce qui parle à YouTube passe par ici. */
 class YouTube(private val http: OkHttpClient) {
@@ -91,37 +106,36 @@ class YouTube(private val http: OkHttpClient) {
         for (prefix in listOf("RD", "RDAMVM")) {
             val tracks = runCatching {
                 PlaylistInfo.getInfo(service, "https://www.youtube.com/watch?v=$id&list=$prefix$id").relatedItems.toTracks()
-            }.onFailure { if (it is InterruptedException || it is java.io.InterruptedIOException) throw it }
+            }.onFailure { if (it is InterruptedException || it is java.io.InterruptedIOException || it is RateLimitedException) throw it }
                 .getOrDefault(emptyList())
             if (tracks.size > 1) return@io tracks.filter { it.id != id && it.isSong() }
         }
         StreamInfo.getInfo(service, watchUrl(id)).relatedItems.toTracks().filter { it.id != id && it.isSong() }
     }
 
-    /** Radio construite à partir d'une recherche, d'après ses meilleurs résultats. */
-    suspend fun radioForQuery(query: String): List<Track> {
-        val found = search(query, SearchFilter.Songs).tracks
-        return blend(found.filter { it.isSong() }.ifEmpty { found }.take(3))
+    /** Page d'un artiste, à partir de son nom : YouTube ne donne pas toujours d'identifiant fiable. */
+    suspend fun artist(channel: String): Artist = coroutineScope {
+        val name = artistName(channel)
+        val who = artistKey(name)
+        fun mine(author: String) = author.isNotEmpty() && who in artistKey(author)
+        val songs = async { search(name, SearchFilter.Songs).tracks.filter { mine(it.artist) }.distinctBy { it.key } }
+        // Le reste est secondaire : une erreur ne doit pas empêcher d'afficher les titres.
+        val albums = async { optional { search(name, SearchFilter.Albums).playlists.filter { mine(it.author) } }.orEmpty() }
+        val picture = async {
+            optional {
+                io { SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(name, listOf("music_artists"), "")) }
+                    .relatedItems.firstOrNull { artistKey(it.name) == who }?.thumbnails?.best()
+            }
+        }
+        val related = async {
+            val top = songs.await().firstOrNull() ?: return@async emptyList()
+            optional { radio(top.id) }.orEmpty().distinctBy { artistKey(it.artist) }.filter { !mine(it.artist) }.take(12)
+        }
+        Artist(name, picture.await() ?: songs.await().firstOrNull()?.cover.orEmpty(), songs.await(), albums.await(), related.await())
     }
 
-    /** Radio d'un style : trois morceaux tirés au hasard parmi [queries], pour varier à chaque lancement. */
-    suspend fun radioForSeeds(queries: List<String>): List<Track> = coroutineScope {
-        val seeds = queries.shuffled().take(3).map { q ->
-            async { runCatching { search(q, SearchFilter.Songs).tracks.firstOrNull { it.isSong() } } }
-        }.awaitAll()
-        // Un échec isolé est sans conséquence ; si tout échoue, c'est un problème de réseau.
-        if (seeds.all { it.isFailure }) seeds.first().getOrThrow()
-        blend(seeds.mapNotNull { it.getOrNull() })
-    }
-
-    /** Entrelace les mix de plusieurs titres. */
-    private suspend fun blend(seeds: List<Track>): List<Track> = coroutineScope {
-        val mixes = seeds.map { seed ->
-            async { listOf(seed) + runCatching { radio(seed.id) }.getOrDefault(emptyList()) }
-        }.awaitAll()
-        val longest = mixes.maxOfOrNull { it.size } ?: 0
-        (0 until longest).flatMap { i -> mixes.mapNotNull { it.getOrNull(i) } }.distinctBy { it.id }
-    }
+    private suspend fun <T> optional(block: suspend () -> T): T? =
+        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
     /** URL du flux audio (bloquant). [itag] impose le format déjà entamé dans le cache. */
     fun audio(id: String, itag: Int?, highQuality: Boolean): AudioSource {
@@ -153,7 +167,7 @@ class YouTube(private val http: OkHttpClient) {
 }
 
 /** Écarte des radios les lives, compilations et podcasts. */
-private fun Track.isSong() = duration in 45..15 * 60
+fun Track.isSong() = duration in 45..15 * 60
 
 private fun String.cleanArtist() = removeSuffix(" - Topic").trim()
 
@@ -189,8 +203,9 @@ private class HttpDownloader(private val http: OkHttpClient) : Downloader() {
             values.forEach { builder.addHeader(name, it) }
         }
         http.newCall(builder.build()).execute().use { r ->
-            if (r.code == 429) throw ReCaptchaException("YouTube limite temporairement les requêtes", request.url())
-            return Response(r.code, r.message, r.headers.toMultimap(), r.body.string(), r.request.url.toString())
+            val text = r.body.string()
+            if (r.code == 429 || (r.code == 403 && "automated queries" in text)) throw RateLimitedException()
+            return Response(r.code, r.message, r.headers.toMultimap(), text, r.request.url.toString())
         }
     }
 }

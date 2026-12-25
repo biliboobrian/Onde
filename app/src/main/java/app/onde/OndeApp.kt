@@ -4,13 +4,17 @@ import android.app.Application
 import androidx.room.Room
 import app.onde.data.Db
 import app.onde.data.LibraryDao
+import app.onde.data.MIGRATION_1_2
+import app.onde.data.Radios
 import app.onde.data.Settings
 import app.onde.data.Updater
 import app.onde.data.YouTube
 import app.onde.playback.AudioCache
 import app.onde.playback.DownloadWorker
+import app.onde.playback.Loudness
 import app.onde.playback.NetworkMonitor
 import app.onde.playback.PlayerConnection
+import app.onde.playback.Trips
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -41,6 +45,9 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     lateinit var library: LibraryDao private set
     lateinit var network: NetworkMonitor private set
     val youtube by lazy { YouTube(http) }
+    val radios by lazy { Radios(youtube, library) }
+    val loudness by lazy { Loudness(cache) }
+    val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }
     val updater by lazy { Updater(this, http, settings, scope) }
     val player by lazy { PlayerConnection(this) }
@@ -54,7 +61,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
-        library = Room.databaseBuilder(this, Db::class.java, "library.db").build().library()
+        library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2).build().library()
         network = NetworkMonitor(this)
         scope.launch {
             settings.keepLikedOffline.flow.flatMapLatest { library.pinnedIds(it) }
