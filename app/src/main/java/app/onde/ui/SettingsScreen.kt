@@ -12,8 +12,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.onde.BuildConfig
 import app.onde.data.Pref
 import app.onde.data.ThemeMode
+import app.onde.data.UpdateState
 import kotlinx.coroutines.launch
 
 private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f) else "$mb Mo"
@@ -59,12 +61,38 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Toggle("Noir pur", "Pour les écrans AMOLED, en thème sombre", s.amoled) }
         item { Toggle("Couleurs de la pochette", "Teinte toute l'app selon le titre en cours", s.coverColors) }
 
+        item { Section("Mises à jour") }
+        item { Updates() }
+        item { Toggle("Vérifier automatiquement", "À l'ouverture de l'app, au plus deux fois par jour", s.autoUpdate) }
+
         item { Section("Données") }
         item {
             TextButton({ scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } },
                 Modifier.padding(horizontal = 12.dp)) { Text("Effacer l'historique") }
         }
     }
+}
+
+@Composable
+private fun Updates() {
+    val updater = LocalApp.current.updater
+    val state by updater.state.collectAsStateWithLifecycle()
+    val status = when (val u = state) {
+        UpdateState.Idle -> "Touche pour chercher une nouvelle version"
+        UpdateState.Checking -> "Recherche en cours…"
+        UpdateState.UpToDate -> "L'app est à jour"
+        is UpdateState.Available -> "Version ${u.release.version} disponible"
+        is UpdateState.Downloading -> "Téléchargement : ${(u.progress * 100).toInt()} %"
+        is UpdateState.Ready -> "Version ${u.release.version} prête à installer"
+        is UpdateState.Failed -> u.message
+    }
+    val open = {
+        val u = state
+        if (u is UpdateState.Available || u is UpdateState.Downloading || u is UpdateState.Ready || (u is UpdateState.Failed && u.release != null))
+            updater.prompt.value = true
+        else updater.check()
+    }
+    Labels("Onde ${BuildConfig.VERSION_NAME}", status, Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = Gutter, vertical = 10.dp))
 }
 
 @Composable

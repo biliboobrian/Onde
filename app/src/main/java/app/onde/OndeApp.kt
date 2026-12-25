@@ -5,6 +5,7 @@ import androidx.room.Room
 import app.onde.data.Db
 import app.onde.data.LibraryDao
 import app.onde.data.Settings
+import app.onde.data.Updater
 import app.onde.data.YouTube
 import app.onde.playback.AudioCache
 import app.onde.playback.DownloadWorker
@@ -41,6 +42,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     lateinit var network: NetworkMonitor private set
     val youtube by lazy { YouTube(http) }
     val cache by lazy { AudioCache(this) }
+    val updater by lazy { Updater(this, http, settings, scope) }
     val player by lazy { PlayerConnection(this) }
 
     /** Nom de la radio en cours, ou null si la file est une simple liste. */

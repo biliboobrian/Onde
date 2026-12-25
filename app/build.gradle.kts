@@ -4,6 +4,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Fournis par GitHub Actions lors d'une release ; absents en local.
+val releaseVersion = providers.environmentVariable("ONDE_VERSION").orNull
+val releaseKeystore = providers.environmentVariable("ONDE_KEYSTORE").orNull
+
 android {
     namespace = "app.onde"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -11,8 +15,20 @@ android {
         applicationId = "app.onde"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // 1.2.3 -> 10203 : doit augmenter à chaque version pour qu'Android accepte la mise à jour.
+        versionCode = releaseVersion?.substringBefore('-')?.split('.')?.map(String::toInt)
+            ?.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch } ?: 1
+        versionName = releaseVersion ?: "1.0"
+        // Dépôt dont les releases servent de mises à jour.
+        buildConfigField("String", "REPOSITORY", "\"biliboobrian/Onde\"")
+    }
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("ONDE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ONDE_KEY_ALIAS")
+            keyPassword = System.getenv("ONDE_KEYSTORE_PASSWORD")
+        }
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -20,11 +36,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signé avec la clé de debug : pratique pour un usage personnel, à remplacer pour distribuer l'app.
-            signingConfig = signingConfigs.getByName("debug")
+            // En local, on signe avec la clé de debug de la machine.
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

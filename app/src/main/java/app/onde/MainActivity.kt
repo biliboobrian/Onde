@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app.player.connect()
+        app.updater.checkAutomatically()
         setContent {
             CompositionLocalProvider(LocalApp provides app) {
                 val dark = isDark()
@@ -113,6 +114,7 @@ private fun App() {
                     OndeTheme(seed) { PlayerSheet(progress, barHeight) }
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp))
                     SheetHost(sheets)
+                    UpdateDialog()
                 }
             }
         }

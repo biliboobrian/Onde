@@ -31,6 +31,9 @@ class Settings(context: Context) {
     val highQuality = bool("highQuality", true)
     val amoled = bool("amoled", false)
     val coverColors = bool("coverColors", true)
+    val autoUpdate = bool("autoUpdate", true)
+    val lastUpdateCheck = Pref<Long>(prefs, { putLong("lastUpdateCheck", it) }, prefs.getLong("lastUpdateCheck", 0))
+    val skippedUpdate = Pref<String>(prefs, { putString("skippedUpdate", it) }, prefs.getString("skippedUpdate", "")!!)
     val theme = Pref<ThemeMode>(prefs, { putInt("theme", it.ordinal) }, ThemeMode.entries[prefs.getInt("theme", 1)])
     val searches = Pref<List<String>>(prefs, { putString("searches", it.joinToString("\n")) },
         prefs.getString("searches", "")!!.split("\n").filter { it.isNotBlank() })
