@@ -1,0 +1,275 @@
+package app.onde.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import app.onde.MainActivity
+import app.onde.OndeApp
+import app.onde.data.FormatGoneException
+import app.onde.data.Settings
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private val app get() = application as OndeApp
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var player: ExoPlayer
+    private var session: MediaSession? = null
+
+    private var extendJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var historyJob: Job? = null
+    private var exhaustedSeed: String? = null
+    private var failures = 0
+    private var waitingForNetwork = false
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app.cache.dataSourceFactory))
+            // Tampon de 15 min : le titre en cours est chargé en entier dès que possible.
+            .setLoadControl(
+                DefaultLoadControl.Builder().setBufferDurationsMs(BUFFER_MS, BUFFER_MS, 1_000, 2_000)
+                    .setTargetBufferBytes(32 * 1024 * 1024).build()
+            )
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(Listener())
+
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        session = MediaSession.Builder(this, player)
+            .setCallback(SessionCallback())
+            .setBitmapLoader(CoverLoader(app, scope))
+            .setSessionActivity(open)
+            .build()
+
+        scope.launch {
+            val saved = app.settings.queue
+            val items = savedItems(saved)
+            if (items.mediaItems.isNotEmpty() && player.mediaItemCount == 0) {
+                app.radio.value = saved.radio
+                player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
+                player.prepare()
+            }
+        }
+        scope.launch {
+            app.network.flow.collect {
+                if (!it.online) return@collect
+                if (waitingForNetwork) { waitingForNetwork = false; player.prepare() }
+                extendQueue()
+                prefetch()
+            }
+        }
+        // Mémorise la position pour reprendre au même endroit.
+        scope.launch { while (true) { delay(15_000); if (player.isPlaying) saveQueue() } }
+    }
+
+    private inner class Listener : Player.Listener {
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            historyJob?.cancel()
+            if (item == null) return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !app.network.online &&
+                item.mediaId !in app.cache.status.value.complete && playFromCache()
+            ) return
+            historyJob = scope.launch {
+                app.library.remember(listOf(item.toTrack()))
+                player.awaitPlayed(10_000)
+                app.library.markPlayed(item.mediaId)
+            }
+            saveQueue(); extendQueue(); prefetch()
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) { saveQueue(); extendQueue(); prefetch() }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) { failures = 0; waitingForNetwork = false } else saveQueue()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady) { extendQueue(); prefetch() } }
+
+        override fun onPlayerError(error: PlaybackException) = recover(error)
+    }
+
+    /** Attend que le titre courant ait réellement été joué [ms] millisecondes. */
+    private suspend fun Player.awaitPlayed(ms: Long) { var played = 0L; while (played < ms) { delay(1_000); if (isPlaying) played += 1_000 } }
+
+    private fun recover(error: PlaybackException) {
+        val item = player.currentMediaItem ?: return
+        val causes = generateSequence<Throwable>(error) { it.cause }
+        when {
+            causes.any { it is FormatGoneException } && failures++ < 3 -> { app.cache.remove(item.mediaId); player.prepare() }
+            !app.network.online -> if (!playFromCache()) {
+                waitingForNetwork = true
+                app.messages.tryEmit("Pas de réseau : la lecture reprendra toute seule")
+            }
+            failures++ < 3 && player.hasNextMediaItem() -> {
+                app.messages.tryEmit("« ${item.mediaMetadata.title} » est indisponible, titre suivant")
+                player.removeMediaItem(player.currentMediaItemIndex)
+                player.prepare()
+            }
+            else -> app.messages.tryEmit("Lecture impossible : ${error.cause?.message ?: error.message}")
+        }
+    }
+
+    /**
+     * Sans réseau : place un titre disponible devant le titre courant et le joue. Le titre sauté reste
+     * juste derrière dans la file, il passera dès que la connexion reviendra.
+     */
+    private fun playFromCache(): Boolean {
+        if (!app.settings.offlineFallback.value) return false
+        val complete = app.cache.status.value.complete
+        val current = player.currentMediaItemIndex
+        val next = (current + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId in complete }
+        if (next != null) {
+            player.moveMediaItem(next, current)
+            player.seekTo(current, 0)
+            player.prepare()
+            return true
+        }
+        val recent = (maxOf(0, current - 30) until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+        val candidates = (complete - recent).ifEmpty { complete - setOfNotNull(player.currentMediaItem?.mediaId) }
+        if (candidates.isEmpty()) return false
+        scope.launch {
+            val track = app.library.tracks(candidates.shuffled().take(1)).firstOrNull() ?: return@launch
+            app.messages.tryEmit("Pas de réseau : lecture des titres en cache")
+            val index = player.currentMediaItemIndex
+            player.addMediaItem(index, track.toMediaItem())
+            player.seekTo(index, 0)
+            player.prepare()
+        }
+        return true
+    }
+
+    /** Ajoute des titres similaires quand la file touche à sa fin. */
+    private fun extendQueue() {
+        if (extendJob?.isActive == true || player.mediaItemCount == 0 || !player.playWhenReady || !app.network.online) return
+        if (app.radio.value == null && !app.settings.autoplay.value) return
+        if (player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (player.mediaItemCount - player.currentMediaItemIndex > 4) return
+        val seed = player.getMediaItemAt(player.mediaItemCount - 1).mediaId
+        if (seed == exhaustedSeed) return
+        extendJob = scope.launch {
+            try {
+                val similar = app.youtube.radio(seed)
+                val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+                val fresh = similar.filter { it.id !in known }
+                if (fresh.isEmpty()) { exhaustedSeed = seed; return@launch }
+                app.library.remember(fresh)
+                // La file a pu être remplacée pendant la requête.
+                if (player.mediaItemCount > 0 && player.getMediaItemAt(player.mediaItemCount - 1).mediaId == seed)
+                    player.addMediaItems(fresh.map { it.toMediaItem() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                delay(10_000) // évite d'insister ; un prochain événement relancera la demande
+            }
+        }
+    }
+
+    /** Télécharge entièrement les prochains titres, dans l'ordre, pour tenir pendant une coupure. */
+    private fun prefetch() {
+        prefetchJob?.cancel()
+        if (!player.playWhenReady) return
+        val upcoming = (player.currentMediaItemIndex + 1 until player.mediaItemCount)
+            .take(app.settings.prefetchCount.value).map { player.getMediaItemAt(it).mediaId }
+        prefetchJob = scope.launch {
+            delay(4_000) // priorité au titre en cours
+            for (id in upcoming) {
+                if (id in app.cache.status.value.complete) continue
+                app.network.flow.first { it.online && (!it.metered || app.settings.prefetchOnMobile.value) }
+                try {
+                    app.cache.fetch(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    delay(2_000)
+                }
+            }
+        }
+    }
+
+    private fun saveQueue() {
+        if (player.mediaItemCount == 0) return
+        // On ne garde que 50 titres déjà passés.
+        val from = maxOf(0, player.currentMediaItemIndex - 50)
+        val items = (from until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val saved = Settings.SavedQueue(
+            items.map { it.mediaId }, player.currentMediaItemIndex - from, player.currentPosition, app.radio.value
+        )
+        app.settings.queue = saved
+        app.scope.launch { app.library.remember(items.map { it.toTrack() }) }
+    }
+
+    private suspend fun savedItems(saved: Settings.SavedQueue): MediaSession.MediaItemsWithStartPosition {
+        val tracks = app.library.tracks(saved.ids)
+        val index = tracks.indexOfFirst { it.id == saved.ids.getOrNull(saved.index) }
+        return MediaSession.MediaItemsWithStartPosition(
+            tracks.map { it.toMediaItem() }, maxOf(0, index), if (index >= 0) saved.position else 0
+        )
+    }
+
+    private inner class SessionCallback : MediaSession.Callback {
+        // L'URI n'est pas transmise par le contrôleur : on la reconstruit depuis l'identifiant.
+        override fun onAddMediaItems(
+            session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> =
+            Futures.immediateFuture(items.map { it.buildUpon().setUri(trackUri(it.mediaId)).build() })
+
+        /** Bouton lecture de la voiture ou du casque alors que l'app est fermée. */
+        override fun onPlaybackResumption(
+            session: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch {
+                val items = savedItems(app.settings.queue)
+                if (items.mediaItems.isEmpty()) future.setException(IllegalStateException("Aucune file enregistrée"))
+                else future.set(items)
+            }
+            return future
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        saveQueue()
+        scope.cancel()
+        session?.release()
+        session = null
+        player.release()
+        super.onDestroy()
+    }
+
+    private companion object { const val BUFFER_MS = 15 * 60 * 1000 }
+}

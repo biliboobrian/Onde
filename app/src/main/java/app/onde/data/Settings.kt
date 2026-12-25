@@ -1,0 +1,51 @@
+package app.onde.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class ThemeMode(val label: String) { System("Système"), Dark("Sombre"), Light("Clair") }
+
+/** Réglage persistant, observable depuis l'interface comme depuis le service. */
+class Pref<T>(private val prefs: SharedPreferences, private val write: SharedPreferences.Editor.(T) -> Unit, initial: T) {
+    private val state = MutableStateFlow(initial)
+    val flow: StateFlow<T> = state
+    var value: T
+        get() = state.value
+        set(v) { state.value = v; prefs.edit { write(v) } }
+}
+
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun bool(key: String, default: Boolean) = Pref(prefs, { putBoolean(key, it) }, prefs.getBoolean(key, default))
+    private fun int(key: String, default: Int) = Pref(prefs, { putInt(key, it) }, prefs.getInt(key, default))
+
+    val cacheLimitMb = int("cacheLimitMb", 2048)
+    val prefetchCount = int("prefetchCount", 10)
+    val prefetchOnMobile = bool("prefetchOnMobile", true)
+    val offlineFallback = bool("offlineFallback", true)
+    val keepLikedOffline = bool("keepLikedOffline", false)
+    val autoplay = bool("autoplay", true)
+    val highQuality = bool("highQuality", true)
+    val amoled = bool("amoled", false)
+    val coverColors = bool("coverColors", true)
+    val theme = Pref<ThemeMode>(prefs, { putInt("theme", it.ordinal) }, ThemeMode.entries[prefs.getInt("theme", 1)])
+    val searches = Pref<List<String>>(prefs, { putString("searches", it.joinToString("\n")) },
+        prefs.getString("searches", "")!!.split("\n").filter { it.isNotBlank() })
+
+    fun addSearch(q: String) { searches.value = (listOf(q) + searches.value.filter { !it.equals(q, true) }).take(12) }
+
+    data class SavedQueue(val ids: List<String>, val index: Int, val position: Long, val radio: String?)
+
+    var queue: SavedQueue
+        get() = SavedQueue(
+            prefs.getString("queue", "")!!.split(",").filter { it.isNotEmpty() },
+            prefs.getInt("queueIndex", 0), prefs.getLong("queuePosition", 0), prefs.getString("queueRadio", null),
+        )
+        set(q) = prefs.edit {
+            putString("queue", q.ids.joinToString(",")); putInt("queueIndex", q.index)
+            putLong("queuePosition", q.position); putString("queueRadio", q.radio)
+        }
+}

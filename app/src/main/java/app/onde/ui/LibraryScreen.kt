@@ -1,0 +1,105 @@
+package app.onde.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.onde.data.Track
+import kotlinx.coroutines.launch
+
+private enum class Tab(val label: String) { Playlists("Playlists"), Liked("Favoris"), Offline("Hors-ligne"), History("Historique") }
+
+@Composable
+fun LibraryScreen(onPlaylist: (Long) -> Unit) {
+    val app = LocalApp.current
+    var tab by rememberSaveable { mutableStateOf(Tab.Playlists) }
+    var creating by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        Column {
+            ScreenTitle("Bibliothèque")
+            PillTabs(Tab.entries, tab, { it.label }) { tab = it }
+            Spacer(Modifier.height(8.dp))
+            when (tab) {
+                Tab.Playlists -> Playlists(onPlaylist)
+                Tab.Liked -> {
+                    val tracks by remember { app.library.liked() }.collectAsStateWithLifecycle(null)
+                    TrackList(tracks, Icons.Rounded.FavoriteBorder, "Aucun favori", "Touche le cœur d'un titre pour le retrouver ici.")
+                }
+                Tab.Offline -> {
+                    val cache by app.cache.status.collectAsStateWithLifecycle()
+                    val tracks by produceState<List<Track>?>(null, cache.complete) {
+                        value = app.library.tracks(cache.complete.toList()).sortedBy { it.artist.lowercase() }
+                    }
+                    TrackList(tracks, Icons.Rounded.OfflineBolt, "Rien en cache pour l'instant",
+                        "Les titres écoutés et préchargés apparaîtront ici, lisibles sans réseau.")
+                }
+                Tab.History -> {
+                    val tracks by remember { app.library.history(200) }.collectAsStateWithLifecycle(null)
+                    TrackList(tracks, Icons.Rounded.History, "Historique vide", "Les titres que tu écoutes apparaîtront ici.")
+                }
+            }
+        }
+        if (tab == Tab.Playlists) ExtendedFloatingActionButton(
+            { creating = true }, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = BottomSpace),
+        ) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null); Text("Créer", Modifier.padding(start = 12.dp)) }
+    }
+    if (creating) NameDialog("Nouvelle playlist", "", "Créer", { creating = false }) { name ->
+        app.scope.launch { app.library.createPlaylist(name) }
+    }
+}
+
+@Composable
+private fun Playlists(onPlaylist: (Long) -> Unit) {
+    val app = LocalApp.current
+    val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(null)
+    LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace + 72.dp)) {
+        if (playlists?.isEmpty() == true) item {
+            Message(Icons.AutoMirrored.Rounded.PlaylistAdd, "Aucune playlist", "Crée-en une, ou enregistre un album ou une playlist depuis la recherche.")
+        }
+        items(playlists.orEmpty(), { it.id }) { p ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onPlaylist(p.id) }.padding(horizontal = Gutter, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StackedCover(p.cover, 64.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(p.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(titles(p.count), Modifier.alpha(0.66f), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (p.offline) Icon(Icons.Rounded.DownloadDone, "Hors-ligne", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackList(tracks: List<Track>?, icon: ImageVector, emptyTitle: String, emptyText: String) {
+    val app = LocalApp.current
+    val sheets = LocalSheets.current
+    val list = tracks ?: return Loading()
+    LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+        if (list.isEmpty()) item { Message(icon, emptyTitle, emptyText) }
+        else item {
+            Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(countLabel(list), Modifier.weight(1f).alpha(0.66f))
+                FilledTonalIconButton({ app.player.play(list, shuffle = true) }) { Icon(Icons.Rounded.Shuffle, "Lecture aléatoire") }
+                FilledIconButton({ app.player.play(list) }) { Icon(Icons.Rounded.PlayArrow, "Lire") }
+            }
+        }
+        items(list, { it.id }) { t -> TrackRow(t, { app.player.play(list, list.indexOf(t)) }, onMenu = { sheets.open(t) }) }
+    }
+}

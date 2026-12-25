@@ -1,0 +1,183 @@
+package app.onde.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.onde.OndeApp
+import app.onde.data.SearchFilter
+import app.onde.data.SearchResults
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+sealed interface Load<out T> {
+    data object Pending : Load<Nothing>
+    data object Failed : Load<Nothing>
+    data class Done<T>(val value: T) : Load<T>
+}
+
+class SearchModel : ViewModel() {
+    var text by mutableStateOf("")
+    var query by mutableStateOf("")
+    var filter by mutableStateOf(SearchFilter.Songs)
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+    val results = mutableStateMapOf<SearchFilter, Load<SearchResults>>()
+    private var suggestJob: Job? = null
+    private var searchJob: Job? = null
+
+    fun type(app: OndeApp, value: String) {
+        text = value
+        suggestJob?.cancel()
+        if (value.isBlank()) { suggestions = emptyList(); return }
+        suggestJob = viewModelScope.launch {
+            delay(250)
+            suggestions = try { app.youtube.suggestions(value) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        }
+    }
+
+    fun submit(app: OndeApp, value: String) {
+        if (value.isBlank()) return
+        suggestJob?.cancel()
+        text = value.trim(); query = text; suggestions = emptyList()
+        app.settings.addSearch(query)
+        results.clear()
+        load(app)
+    }
+
+    fun select(app: OndeApp, f: SearchFilter) { filter = f; if (results[f] !is Load.Done) load(app) }
+
+    fun load(app: OndeApp) {
+        val f = filter
+        searchJob?.cancel()
+        results[f] = Load.Pending
+        searchJob = viewModelScope.launch {
+            results[f] = try { Load.Done(app.youtube.search(query, f)) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { Load.Failed }
+        }
+    }
+}
+
+@Composable
+fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
+    val app = LocalApp.current
+    val sheets = LocalSheets.current
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val recent by app.settings.searches.flow.collectAsStateWithLifecycle()
+    val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
+    val submit = { q: String -> focus.clearFocus(); model.submit(app, q) }
+    BackHandler(focused) { focus.clearFocus() }
+
+    Column(Modifier.statusBarsPadding()) {
+        TextField(
+            model.text, { model.type(app, it) },
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { focused = it.isFocused },
+            placeholder = { Text("Titres, artistes, albums…") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = {
+                if (model.text.isNotEmpty()) IconButton({ model.type(app, ""); model.query = "" }) { Icon(Icons.Rounded.Close, "Effacer") }
+            },
+            singleLine = true, shape = CircleShape,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit(model.text) }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+        if (focused || model.query.isEmpty()) {
+            val history = model.text.isBlank()
+            LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = BottomSpace)) {
+                if (history && recent.isEmpty()) item {
+                    Message(Icons.Rounded.Search, "Que veux-tu écouter ?", "Une recherche peut aussi lancer une radio de titres similaires.")
+                }
+                items(if (history) recent else model.suggestions) { q ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { submit(q) }.padding(start = Gutter, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (history) Icons.Rounded.History else Icons.Rounded.Search, null, Modifier.alpha(0.66f))
+                        Text(q, Modifier.weight(1f).padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (history) IconButton({ app.settings.searches.value = recent - q }) { Icon(Icons.Rounded.Close, "Oublier") }
+                        else IconButton({ model.type(app, q) }) { Icon(Icons.Rounded.NorthWest, "Compléter") }
+                    }
+                }
+            }
+            return@Column
+        }
+
+        PillTabs(SearchFilter.entries, model.filter, { it.label }) { model.select(app, it) }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+            item {
+                Surface(
+                    { app.player.startRadio(model.query) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    enabled = !radioLoading, shape = CoverShape, color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (radioLoading) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                        else Icon(Icons.Rounded.Sensors, null, Modifier.size(28.dp))
+                        Column(Modifier.padding(start = 16.dp)) {
+                            Text("Radio « ${model.query} »", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Lecture sans fin de titres similaires", Modifier.alpha(0.75f), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            when (val state = model.results[model.filter]) {
+                null, Load.Pending -> item { Loading() }
+                Load.Failed -> item {
+                    Message(Icons.Rounded.CloudOff, "Recherche impossible", "Vérifie ta connexion puis réessaie.", "Réessayer") { model.load(app) }
+                }
+                is Load.Done -> {
+                    val r = state.value
+                    if (r.tracks.isEmpty() && r.playlists.isEmpty())
+                        item { Message(Icons.Rounded.SearchOff, "Aucun résultat", "Essaie avec d'autres mots.") }
+                    // Un titre lancé depuis la recherche est suivi de titres similaires.
+                    items(r.tracks, { it.id }) { t ->
+                        TrackRow(t, { app.player.play(listOf(t), radio = "Radio · ${t.title}") }, onMenu = { sheets.open(t) })
+                    }
+                    items(r.playlists, { it.url }) { p ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onRemote(p.url) }.padding(horizontal = Gutter, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StackedCover(p.cover, 64.dp)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(p.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (p.author.isNotEmpty()) Text(p.author, Modifier.alpha(0.66f), maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,130 @@
+package app.onde
+
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import app.onde.ui.*
+
+class MainActivity : ComponentActivity() {
+    private val app get() = application as OndeApp
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        app.player.connect()
+        setContent {
+            CompositionLocalProvider(LocalApp provides app) {
+                val dark = isDark()
+                LaunchedEffect(dark) {
+                    val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                    enableEdgeToEdge(style, style)
+                }
+                App()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) app.player.disconnect()
+        super.onDestroy()
+    }
+}
+
+private enum class Root(val route: String, val label: String, val icon: ImageVector) {
+    Home("home", "Accueil", Icons.Rounded.Home),
+    Search("search", "Recherche", Icons.Rounded.Search),
+    Library("library", "Bibliothèque", Icons.Rounded.Bookmark),
+}
+
+@Composable
+private fun App() {
+    val app = LocalApp.current
+    val player by app.player.state.collectAsStateWithLifecycle()
+    val coverColors by app.settings.coverColors.flow.collectAsStateWithLifecycle()
+    val seed = rememberCoverSeed(player.track?.cover)
+    val sheets = remember { Sheets() }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { app.messages.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) } }
+
+    if (Build.VERSION.SDK_INT >= 33) {
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    CompositionLocalProvider(LocalSheets provides sheets) {
+        OndeTheme(if (coverColors) seed else DefaultSeed) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize()) {
+                    val nav = rememberNavController()
+                    val progress = remember { Animatable(0f) }
+                    val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val barHeight = 64.dp + inset
+
+                    NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
+                        val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
+                        composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, openPlaylist) { nav.navigateRoot(Root.Library) } }
+                        composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
+                        composable(Root.Library.route) { LibraryScreen(openPlaylist) }
+                        composable("settings") { SettingsScreen { nav.popBackStack() } }
+                        composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!.toLong()) { nav.popBackStack() } }
+                        composable("remote/{url}") { entry ->
+                            RemotePlaylistScreen(entry.arguments!!.getString("url")!!, { nav.popBackStack() }) { id ->
+                                nav.popBackStack(); openPlaylist(id)
+                            }
+                        }
+                    }
+
+                    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+                    var root by remember { mutableStateOf(Root.Home) }
+                    LaunchedEffect(route) { Root.entries.find { it.route == route }?.let { root = it } }
+                    NavigationBar(
+                        Modifier.align(Alignment.BottomCenter).height(barHeight).graphicsLayer { translationY = size.height * progress.value },
+                    ) {
+                        Root.entries.forEach { r ->
+                            NavigationBarItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) })
+                        }
+                    }
+
+                    OndeTheme(seed) { PlayerSheet(progress, barHeight) }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp))
+                    SheetHost(sheets)
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.navigation.NavController.navigateRoot(root: Root) {
+    // Retoucher l'onglet actif depuis un sous-écran y ramène.
+    if (popBackStack(root.route, inclusive = false)) return
+    navigate(root.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}

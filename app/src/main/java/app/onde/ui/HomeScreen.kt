@@ -1,0 +1,107 @@
+package app.onde.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.onde.data.Track
+
+private data class Mood(val name: String, val query: String, val hue: Float)
+
+private val moods = listOf(
+    Mood("Sur la route", "road trip rock hits", 28f), Mood("Rap français", "rap français hits", 265f),
+    Mood("Électro", "electro house hits", 190f), Mood("Rock", "classic rock hits", 0f),
+    Mood("Chill", "chill indie", 150f), Mood("Pop", "pop hits", 325f),
+    Mood("Années 80", "années 80 tubes", 290f), Mood("Chanson française", "chanson française", 220f),
+    Mood("Jazz", "jazz classics", 45f), Mood("Lo-fi", "lofi hip hop", 100f),
+)
+
+@Composable
+fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: () -> Unit) {
+    val app = LocalApp.current
+    val sheets = LocalSheets.current
+    val history by remember { app.library.history(30) }.collectAsStateWithLifecycle(emptyList())
+    val most by remember { app.library.mostPlayed(18) }.collectAsStateWithLifecycle(emptyList())
+    val liked by remember { app.library.liked() }.collectAsStateWithLifecycle(emptyList())
+    val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(emptyList())
+    val network by app.network.flow.collectAsStateWithLifecycle()
+    val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
+    // Une radio par artiste écouté ou aimé.
+    val seeds = remember(history, most, liked) { (most + liked.take(20) + history).distinctBy { it.artist }.take(12) }
+
+    LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+        item {
+            ScreenTitle("Onde") {
+                if (!network.online) Icon(Icons.Rounded.CloudOff, "Sans réseau", Modifier.padding(12.dp), MaterialTheme.colorScheme.primary)
+                FilledTonalIconButton(onSettings) { Icon(Icons.Rounded.Settings, "Réglages") }
+            }
+        }
+        if (radioLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter)) }
+        if (seeds.isNotEmpty()) item {
+            ShelfHeader("Tes radios", "Des titres similaires à ce que tu écoutes")
+            Shelf(seeds) { t ->
+                MediaCard("Radio ${t.artist}", "D'après « ${t.title} »", t.cover, { app.player.startRadio(t) },
+                    onMenu = { sheets.open(t) }, badge = Icons.Rounded.Sensors)
+            }
+        }
+        if (playlists.isNotEmpty()) item {
+            ShelfHeader("Tes playlists", onMore = onLibrary)
+            Shelf(playlists) { p -> MediaCard(p.name, titles(p.count), p.cover, { onPlaylist(p.id) }, stacked = true) }
+        }
+        if (history.isNotEmpty()) item { TrackPages("Écoutés récemment", history) }
+        if (most.size >= 3) item { TrackPages("Les plus écoutés", most) }
+        item { ShelfHeader("Radios par ambiance", if (seeds.isEmpty()) "Choisis un style, la musique démarre toute seule" else null) }
+        items(moods.chunked(2)) { pair ->
+            Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { mood ->
+                    Box(
+                        Modifier.weight(1f).height(72.dp).clip(CoverShape)
+                            .background(Brush.linearGradient(listOf(Color.hsl(mood.hue, 0.5f, 0.42f), Color.hsl((mood.hue + 40) % 360, 0.5f, 0.22f))))
+                            .clickable(enabled = !radioLoading) { app.player.startRadio(mood.query) }.padding(16.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) { Text(mood.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> Shelf(list: List<T>, content: @Composable (T) -> Unit) =
+    LazyRow(contentPadding = PaddingValues(horizontal = Gutter - 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(list) { content(it) }
+    }
+
+/** Titres par pages de trois, à faire défiler horizontalement. */
+@Composable
+private fun TrackPages(title: String, tracks: List<Track>) {
+    val app = LocalApp.current
+    val sheets = LocalSheets.current
+    val pages = tracks.chunked(3)
+    ShelfHeader(title, onShuffle = { app.player.play(tracks, shuffle = true) })
+    HorizontalPager(rememberPagerState { pages.size }, contentPadding = PaddingValues(end = 40.dp), verticalAlignment = Alignment.Top) { page ->
+        Column {
+            pages.getOrNull(page)?.forEachIndexed { i, t ->
+                TrackRow(t, { app.player.play(tracks, page * 3 + i) }, onMenu = { sheets.open(t) })
+            }
+        }
+    }
+}
