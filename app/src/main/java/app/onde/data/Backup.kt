@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Un identifiant de titre lisible : les 11 caractères d'une vidéo YouTube, ou « sc:artiste:titre » pour SoundCloud. */
+internal fun isTrackId(id: String) = Regex("[\\w-]{11}").matches(id) || Regex("sc:[^:\\s]+:[^:\\s]+").matches(id)
+
 /** Export et import de la bibliothèque dans un fichier JSON. Le mix du jour, [mixId], n'est pas exporté : il est refait chaque nuit. */
 class Backup(private val library: LibraryDao, private val mixId: Long) {
     data class Summary(val playlists: Int, val liked: Int)
@@ -50,7 +53,7 @@ class Backup(private val library: LibraryDao, private val mixId: Long) {
 
     private fun read(array: JSONArray?) = array.objects().mapNotNull {
         val id = it.optString("id")
-        if (!Regex("[\\w-]{11}").matches(id)) null
+        if (!isTrackId(id)) null
         else Track(id, it.optString("title"), it.optString("artist"), it.optInt("duration"), it.optString("cover"))
     }
 

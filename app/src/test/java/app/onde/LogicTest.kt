@@ -5,6 +5,7 @@ import app.onde.data.Catalog
 import app.onde.data.SearchFilter
 import app.onde.data.interleave
 import app.onde.data.isSoundCloud
+import app.onde.data.isTrackId
 import app.onde.data.trackUrl
 import app.onde.data.Track
 import app.onde.data.TrackSort
@@ -114,6 +115,15 @@ class LogicTest {
         val names = listOf("onde-sauvegarde.json", "photo.jpg", "onde-sauvegarde-2026-12-01 (copie).json") + (1..6).map { "onde-sauvegarde-2026-12-0$it.json" }
         assertEquals(listOf("onde-sauvegarde-2026-12-02.json", "onde-sauvegarde-2026-12-01.json"), AutoBackup.outdated(names))
         assertEquals(emptyList<String>(), AutoBackup.outdated(names.take(4)))
+    }
+
+    @Test fun `une sauvegarde garde ses titres SoundCloud`() {
+        assertTrue(isTrackId("dQw4w9WgXcQ"))
+        assertTrue(isTrackId("sc:dj-kb:get-lucky-original-version"))
+        assertFalse(isTrackId("sc:dj-kb"))
+        assertFalse(isTrackId("sc:"))
+        assertFalse(isTrackId("trop-court"))
+        assertFalse(isTrackId(""))
     }
 
     @Test fun `comparaison des versions`() {

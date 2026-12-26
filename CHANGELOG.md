@@ -2,6 +2,10 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.10
+
+- Restauration d'une sauvegarde : les titres SoundCloud des playlists et des titres aimés ne sont plus ignorés
+
 ## 1.0.9
 
 - Tablette : onglets dans un rail à gauche, lecteur toujours affiché à droite en paysage, playlists en grille et ambiances sur plusieurs colonnes
