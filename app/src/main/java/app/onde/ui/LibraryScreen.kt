@@ -30,7 +30,9 @@ fun LibraryScreen(onPlaylist: (Long) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column {
-            ScreenTitle("Bibliothèque")
+            ScreenTitle("Bibliothèque") {
+                TextButton({ app.importRequest.value = "" }) { Icon(Icons.Rounded.FileDownload, null); Text("Importer", Modifier.padding(start = 8.dp)) }
+            }
             PillTabs(Tab.entries, tab, { it.label }) { tab = it }
             Spacer(Modifier.height(8.dp))
             when (tab) {
@@ -68,7 +70,7 @@ private fun Playlists(onPlaylist: (Long) -> Unit) {
     val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(null)
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace + 72.dp)) {
         if (playlists?.isEmpty() == true) item {
-            Message(Icons.AutoMirrored.Rounded.PlaylistAdd, "Aucune playlist", "Crée-en une, ou enregistre un album ou une playlist depuis la recherche.")
+            Message(Icons.AutoMirrored.Rounded.PlaylistAdd, "Aucune playlist", "Crée-en une, enregistre un album depuis la recherche, ou importe une playlist Deezer, Spotify ou YouTube.")
         }
         items(playlists.orEmpty(), { it.id }) { p ->
             Row(

@@ -1,6 +1,7 @@
 package app.onde
 
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +33,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.onde.playback.ImportWorker
 import app.onde.ui.*
 import kotlinx.coroutines.launch
 
@@ -44,6 +46,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         app.player.connect()
         launching = savedInstanceState == null
+        if (launching) {
+            receiveShare(intent)
+            app.scope.launch { ImportWorker.resume(app) }
+        }
         setContent {
             CompositionLocalProvider(LocalApp provides app) {
                 val dark = isDark()
@@ -54,6 +60,19 @@ class MainActivity : ComponentActivity() {
                 App()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
+    /** « Partager » une playlist depuis une autre app ouvre la fenêtre d'import. */
+    private fun receiveShare(intent: Intent) {
+        // Rouvrir l'app depuis les apps récentes redonne l'ancien partage.
+        if (intent.action != Intent.ACTION_SEND || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        app.importRequest.value = Regex("https?://\\S+").find(text)?.value ?: text
     }
 
     override fun onStart() {
@@ -148,6 +167,10 @@ private fun App() {
                         else Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp),
                     )
                     SheetHost(sheets)
+                    ImportDialog { id ->
+                        scope.launch { progress.animateTo(0f) }
+                        nav.navigate("playlist/$id")
+                    }
                     UpdateDialog()
                 }
             }

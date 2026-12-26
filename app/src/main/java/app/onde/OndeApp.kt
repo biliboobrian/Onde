@@ -3,8 +3,10 @@ package app.onde
 import android.app.Application
 import androidx.room.Room
 import app.onde.data.Db
+import app.onde.data.Imports
 import app.onde.data.LibraryDao
 import app.onde.data.MIGRATION_1_2
+import app.onde.data.MIGRATION_2_3
 import app.onde.data.Radios
 import app.onde.data.Settings
 import app.onde.data.Updater
@@ -45,6 +47,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     lateinit var library: LibraryDao private set
     lateinit var network: NetworkMonitor private set
     val youtube by lazy { YouTube(http) }
+    val imports by lazy { Imports(http, youtube) }
     val radios by lazy { Radios(youtube, library) }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }
@@ -54,6 +57,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
 
     /** Nom de la radio en cours, ou null si la file est une simple liste. */
     val radio = MutableStateFlow<String?>(null)
+    /** Texte de départ de la fenêtre d'import, ou null si elle est fermée. */
+    val importRequest = MutableStateFlow<String?>(null)
     /** Messages brefs à afficher à l'utilisateur. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -61,7 +66,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
-        library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2).build().library()
+        library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().library()
         network = NetworkMonitor(this)
         scope.launch {
             settings.keepLikedOffline.flow.flatMapLatest { library.pinnedIds(it) }

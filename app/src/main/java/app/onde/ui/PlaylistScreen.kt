@@ -24,6 +24,7 @@ import app.onde.data.RemotePlaylist
 import app.onde.data.Track
 import app.onde.data.errorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -63,6 +64,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
     val cache by app.cache.status.collectAsStateWithLifecycle()
     // Copie locale pour que le glisser-déposer soit immédiat ; la base est mise à jour au relâchement.
     var tracks by remember(stored) { mutableStateOf(stored.orEmpty()) }
+    val importing by remember(id) { app.library.wanted(id).map { it.isNotEmpty() } }.collectAsStateWithLifecycle(true)
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -84,6 +86,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
                     IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Renommer") }
                     IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Supprimer") }
                 }
+                ImportStatus(id)
             }
             itemsIndexed(tracks, { _, t -> t.id }) { i, t ->
                 ReorderableItem(reorder, t.id) { dragging ->
@@ -97,7 +100,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
                     }
                 }
             }
-            if (stored?.isEmpty() == true) item {
+            if (stored?.isEmpty() == true && !importing) item {
                 Message(Icons.Rounded.MusicNote, "Playlist vide", "Ajoute des titres depuis la recherche ou le lecteur.")
             }
         }

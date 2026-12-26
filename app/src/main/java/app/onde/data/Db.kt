@@ -44,6 +44,16 @@ data class Playlist(
 )
 data class PlaylistTrack(val playlistId: Long, val trackId: String, val position: Int)
 
+/** Titre d'une playlist importée, à retrouver sur YouTube. [missing] : cherché sans succès. */
+@Entity(
+    tableName = "wanted", indices = [Index("playlistId")],
+    foreignKeys = [ForeignKey(Playlist::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Wanted(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long, val title: String, val artist: String, val duration: Int, val missing: Boolean = false,
+)
+
 data class PlaylistSummary(
     val id: Long, val name: String, val offline: Boolean, val count: Int, val cover: String?,
 )
@@ -183,12 +193,50 @@ abstract class LibraryDao {
         return id
     }
 
+    // --- Imports ---
+    @Insert
+    protected abstract suspend fun insertWanted(wanted: List<Wanted>)
+
+    @Transaction
+    open suspend fun createImported(name: String, tracks: List<Track>, songs: List<SongRef>): Long {
+        val id = createPlaylist(name, tracks)
+        insertWanted(songs.map { Wanted(playlistId = id, title = it.title, artist = it.artist, duration = it.duration) })
+        return id
+    }
+
+    @Query("SELECT * FROM wanted WHERE missing = 0 ORDER BY id LIMIT 1")
+    abstract suspend fun nextWanted(): Wanted?
+
+    @Query("SELECT COUNT(*) FROM wanted WHERE missing = 0")
+    abstract suspend fun wantedCount(): Int
+
+    @Query("SELECT * FROM wanted WHERE playlistId = :id ORDER BY id")
+    abstract fun wanted(id: Long): Flow<List<Wanted>>
+
+    @Query("DELETE FROM wanted WHERE id = :id")
+    protected abstract suspend fun deleteWanted(id: Long): Int
+
+    /** Range le titre trouvé dans sa playlist, sauf si elle a été supprimée entre-temps. */
+    @Transaction
+    open suspend fun resolveWanted(wanted: Wanted, track: Track) {
+        if (deleteWanted(wanted.id) > 0) addToPlaylist(wanted.playlistId, listOf(track))
+    }
+
+    @Query("UPDATE wanted SET missing = 1 WHERE id = :id")
+    abstract suspend fun setMissing(id: Long)
+
+    @Query("UPDATE wanted SET missing = 0 WHERE playlistId = :id")
+    abstract suspend fun retryMissing(id: Long)
+
+    @Query("DELETE FROM wanted WHERE playlistId = :id AND missing = 1")
+    abstract suspend fun forgetMissing(id: Long)
+
     @Transaction
     open suspend fun reorder(id: Long, trackIds: List<String>) =
         trackIds.forEachIndexed { i, trackId -> setPosition(id, trackId, i) }
 }
 
-@Database(entities = [Track::class, Playlist::class, PlaylistTrack::class, Blocked::class], version = 2, exportSchema = false)
+@Database(entities = [Track::class, Playlist::class, PlaylistTrack::class, Blocked::class, Wanted::class], version = 3, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
 }
@@ -197,5 +245,16 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `tracks` ADD COLUMN `loudness` REAL")
         db.execSQL("CREATE TABLE IF NOT EXISTS `blocked` (`key` TEXT NOT NULL, `label` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `wanted` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, " +
+                "`title` TEXT NOT NULL, `artist` TEXT NOT NULL, `duration` INTEGER NOT NULL, `missing` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_wanted_playlistId` ON `wanted` (`playlistId`)")
     }
 }

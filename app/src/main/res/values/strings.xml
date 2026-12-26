@@ -1,1 +1,2 @@
-<resources><string name="app_name">Onde</string></resources>
+<resources><string name="app_name">Onde</string>    <string name="share_target">Importer la playlist</string>
+</resources>

@@ -81,3 +81,26 @@ fun Track.audioVersionIn(songs: List<Track>): Track? {
     return songs.filter { it.key in keys && it.duration > 0 && duration - it.duration in -20..60 }
         .minByOrNull { kotlin.math.abs(it.duration - duration) }
 }
+
+private fun SongRef.artists() = listOf(artist) + artist.split(Regex("\\s*[,;&]\\s*")).filter { it.isNotBlank() }
+
+/** Recherche à faire pour un titre venu d'un autre service. */
+fun SongRef.searchText() = "${artists().getOrElse(1) { "" }} ${title.replace(brackets) { if (noise.containsMatchIn(plain(it.value))) " " else it.value }}"
+    .replace(Regex("\\s+"), " ").trim()
+
+/** Titre réduit à l'essentiel, ou null si une mention le distingue (remix, live…). */
+private fun bareKey(title: String, artist: String): String? =
+    if (changes.containsMatchIn(plain(title))) null else songKey(title.replace(brackets, " ").split(dash).first(), artist)
+
+/**
+ * Ce titre parmi [songs] : même artiste et même titre, la durée départageant les versions. À défaut, on accepte un titre
+ * sans ses mentions entre parenthèses (« From the Film… ») si la durée est presque identique.
+ */
+fun SongRef.matchIn(songs: List<Track>): Track? {
+    fun gap(t: Track) = if (duration == 0 || t.duration == 0) 0 else kotlin.math.abs(t.duration - duration)
+    val keys = artists().mapTo(HashSet()) { songKey(title, it) }
+    songs.filter { it.key in keys && gap(it) <= 60 }.minByOrNull(::gap)?.let { return it }
+    if (duration == 0) return null
+    val bare = artists().mapNotNullTo(HashSet()) { bareKey(title, it) }
+    return songs.filter { it.duration > 0 && gap(it) <= 4 && bareKey(it.title, it.artist) in bare }.minByOrNull(::gap)
+}

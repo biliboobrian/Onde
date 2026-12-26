@@ -5,6 +5,7 @@ Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface ins
 - Recherche de titres, vidéos, albums et playlists
 - Radios de titres similaires, à partir d'un titre ou d'une recherche, où les clips laissent place à leur version audio officielle
 - Playlists : création, réorganisation, import d'albums, mode hors-ligne
+- Import de playlists Deezer, Spotify et YouTube par leur lien, ou d'un fichier CSV
 - Cache pour les coupures réseau : préchargement des prochains titres et bascule sur les titres en cache
 - « Préparer un trajet » : plusieurs heures de musique téléchargées d'un coup
 - Pages artiste, volume homogène entre les titres, titres et artistes à ne plus proposer

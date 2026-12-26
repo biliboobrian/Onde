@@ -4,6 +4,8 @@ Texte affiché dans l'app quand une mise à jour est proposée. Une section par 
 
 ## 1.0.3
 
+- Import de playlists depuis un lien Deezer, Spotify ou YouTube, ou un fichier CSV
+- « Partager » une playlist vers Onde depuis une autre app lance l'import
 - Les mises à jour sont vérifiées à chaque ouverture de l'app
 - La fenêtre de mise à jour résume les nouveautés de toutes les versions que tu n'as pas encore
 
