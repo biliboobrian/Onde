@@ -2,6 +2,7 @@ package app.onde
 
 import android.app.Application
 import androidx.room.Room
+import app.onde.data.AutoBackup
 import app.onde.data.Db
 import app.onde.data.Imports
 import app.onde.data.LibraryDao
@@ -12,6 +13,7 @@ import app.onde.data.Settings
 import app.onde.data.Updater
 import app.onde.data.YouTube
 import app.onde.playback.AudioCache
+import app.onde.playback.DailyMixWorker
 import app.onde.playback.DownloadWorker
 import app.onde.playback.Loudness
 import app.onde.playback.NetworkMonitor
@@ -52,6 +54,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }
+    val autoBackup by lazy { AutoBackup(this) }
     val updater by lazy { Updater(this, http, settings, scope) }
     val player by lazy { PlayerConnection(this) }
 
@@ -68,6 +71,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
         settings = Settings(this)
         library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().library()
         network = NetworkMonitor(this)
+        scope.launch { settings.dailyMix.flow.collect { DailyMixWorker.schedule(this@OndeApp, it) } }
+        scope.launch { settings.backupFolder.flow.collect { AutoBackup.schedule(this@OndeApp, it.isNotEmpty()) } }
         scope.launch {
             settings.keepLikedOffline.flow.flatMapLatest { library.pinnedIds(it) }
                 .map { it.toSet() }.distinctUntilChanged()

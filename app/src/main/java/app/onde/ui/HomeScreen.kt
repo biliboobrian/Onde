@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.Track
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: () -> Unit) {
@@ -37,6 +39,11 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
     // Une radio par artiste écouté ou aimé.
     val seeds = remember(history, most, liked) { (most + liked.take(20) + history).filter { it.duration < 15 * 60 }.distinctBy { it.artist }.take(12) }
+
+    val mixId by app.settings.mixId.flow.collectAsStateWithLifecycle()
+    val mix = playlists.find { it.id == mixId && it.count > 0 }
+    val others = playlists.filter { it.id != mix?.id }
+    val scope = rememberCoroutineScope()
 
     val preparing by app.trips.preparing.collectAsStateWithLifecycle()
     var planning by remember { mutableStateOf(false) }
@@ -66,6 +73,21 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
                 }
             }
         }
+        if (mix != null) item {
+            Surface(
+                { onPlaylist(mix.id) }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp),
+                shape = CoverShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(mix.cover, Modifier.size(48.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text("Mix du jour", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("${titles(mix.count)}, prêts sans réseau", Modifier.alpha(0.75f), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    FilledIconButton({ scope.launch { app.player.play(app.library.playlistTracks(mix.id).first()) } }) { Icon(Icons.Rounded.PlayArrow, "Lire le mix du jour") }
+                }
+            }
+        }
         if (seeds.isNotEmpty()) item {
             ShelfHeader("Tes radios", "Des titres similaires à ce que tu écoutes")
             Shelf(seeds) { t ->
@@ -73,9 +95,9 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
                     onMenu = { sheets.open(t) }, badge = Icons.Rounded.Sensors)
             }
         }
-        if (playlists.isNotEmpty()) item {
+        if (others.isNotEmpty()) item {
             ShelfHeader("Tes playlists", onMore = onLibrary)
-            Shelf(playlists) { p -> MediaCard(p.name, titles(p.count), p.cover, { onPlaylist(p.id) }, stacked = true) }
+            Shelf(others) { p -> MediaCard(p.name, titles(p.count), p.cover, { onPlaylist(p.id) }, stacked = true) }
         }
         if (history.isNotEmpty()) item { TrackPages("Écoutés récemment", history) }
         if (most.size >= 3) item { TrackPages("Les plus écoutés", most) }

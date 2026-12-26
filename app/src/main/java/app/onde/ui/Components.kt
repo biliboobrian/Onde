@@ -1,5 +1,12 @@
 package app.onde.ui
 
+import app.onde.data.TrackSort
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -247,4 +254,35 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
         confirmButton = { TextButton({ onConfirm(name.trim()); onDismiss() }, enabled = name.isNotBlank()) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
     )
+}
+
+/** Champ de recherche dans une liste ; la croix ou le bouton retour l'effacent. */
+@Composable
+fun FilterField(query: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    BackHandler(query.isNotEmpty()) { onChange(""); focus.clearFocus() }
+    TextField(
+        query, onChange, modifier, singleLine = true, shape = CircleShape,
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange(""); focus.clearFocus() }) { Icon(Icons.Rounded.Close, "Effacer") } },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+    )
+}
+
+@Composable
+fun SortButton(sort: TrackSort, onSort: (TrackSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, "Trier", tint = if (sort == TrackSort.Default) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+        }
+        DropdownMenu(open, { open = false }) {
+            TrackSort.entries.forEach { s ->
+                DropdownMenuItem({ Text(s.label) }, { onSort(s); open = false }, trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, "Choisi") })
+            }
+        }
+    }
 }

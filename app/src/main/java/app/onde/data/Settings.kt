@@ -33,6 +33,15 @@ class Settings(context: Context) {
     val amoled = bool("amoled", false)
     val coverColors = bool("coverColors", true)
     val autoUpdate = bool("autoUpdate", true)
+    private fun long(key: String, default: Long) = Pref(prefs, { putLong(key, it) }, prefs.getLong(key, default))
+    val dailyMix = bool("dailyMix", true)
+    /** Playlist du mix du jour, et date de sa dernière préparation. */
+    val mixId = long("mixId", -1)
+    val mixAt = long("mixAt", 0)
+    /** Dossier des sauvegardes automatiques, vide si elles sont désactivées. */
+    val backupFolder = Pref<String>(prefs, { putString("backupFolder", it) }, prefs.getString("backupFolder", "")!!)
+    val backupAt = long("backupAt", 0)
+    val backupFailed = bool("backupFailed", false)
     val theme = Pref<ThemeMode>(prefs, { putInt("theme", it.ordinal) }, ThemeMode.entries[prefs.getInt("theme", 1)])
     val searches = Pref<List<String>>(prefs, { putString("searches", it.joinToString("\n")) },
         prefs.getString("searches", "")!!.split("\n").filter { it.isNotBlank() })

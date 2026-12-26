@@ -186,6 +186,28 @@ abstract class LibraryDao {
         return insertLinks(tracks.mapIndexed { i, t -> PlaylistTrack(id, t.id, start + i) }).count { it != -1L }
     }
 
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :id")
+    protected abstract suspend fun emptyPlaylist(id: Long)
+
+    @Query("UPDATE playlists SET createdAt = :at, offline = 1 WHERE id = :id")
+    protected abstract suspend fun refresh(id: Long, at: Long): Int
+
+    /** Remplace d'un coup le contenu du mix [id], recréé s'il a été supprimé. Renvoie son identifiant. */
+    @Transaction
+    open suspend fun replaceMix(id: Long, name: String, tracks: List<Track>): Long {
+        val target = if (refresh(id, System.currentTimeMillis()) > 0) id else insert(Playlist(name = name, offline = true))
+        emptyPlaylist(target)
+        addToPlaylist(target, tracks)
+        return target
+    }
+
+    /** Tout ce que l'utilisateur a écouté, aimé ou rangé. */
+    @Query(
+        """SELECT * FROM tracks WHERE likedAt > 0 OR playedAt > 0 OR offline = 1
+             OR id IN (SELECT trackId FROM playlist_tracks) ORDER BY plays DESC, title"""
+    )
+    abstract fun libraryTracks(): Flow<List<Track>>
+
     @Transaction
     open suspend fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Long {
         val id = insert(Playlist(name = name))

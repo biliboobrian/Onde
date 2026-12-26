@@ -1,5 +1,6 @@
 package app.onde.ui
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -24,6 +25,8 @@ import app.onde.data.ThemeMode
 import app.onde.data.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f) else "$mb Mo"
 
@@ -55,6 +58,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Toggle("Précharger en données mobiles", "Indispensable en voiture ; environ 4 Mo par titre", s.prefetchOnMobile) }
         item { Toggle("Continuer avec le cache", "Sans réseau, passe aux titres disponibles au lieu de s'arrêter", s.offlineFallback) }
         item { Toggle("Garder les favoris hors-ligne", "Télécharge automatiquement tous tes favoris", s.keepLikedOffline) }
+        item { Toggle("Mix du jour", "2 h de musique d'après tes écoutes, téléchargées chaque nuit en Wi-Fi et en charge (environ 150 Mo, remplacés chaque jour)", s.dailyMix) }
         item {
             TextButton({ scope.launch { app.cache.clear(app.player.state.value.track?.id); app.messages.emit("Cache vidé, titres hors-ligne conservés") } },
                 Modifier.padding(horizontal = 12.dp)) { Text("Vider le cache automatique") }
@@ -86,6 +90,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         item { Section("Données") }
         item { BackupButtons() }
+        item { AutoBackupRow() }
         item {
             TextButton({ scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } },
                 Modifier.padding(horizontal = 12.dp)) { Text("Effacer l'historique") }
@@ -101,7 +106,7 @@ private fun BackupButtons() {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) app.scope.launch(Dispatchers.IO) {
             val done = runCatching {
-                val text = Backup(app.library).export()
+                val text = Backup(app.library, app.settings.mixId.value).export()
                 resolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
             }
             app.messages.emit(if (done.isSuccess) "Bibliothèque exportée" else "Export impossible")
@@ -109,7 +114,7 @@ private fun BackupButtons() {
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch(Dispatchers.IO) {
-            val result = runCatching { Backup(app.library).import(resolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) }
+            val result = runCatching { Backup(app.library, app.settings.mixId.value).import(resolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) }
             app.messages.emit(result.fold({ "Importé : ${it.playlists} playlists et ${it.liked} favoris" }, { "Ce fichier n'est pas une sauvegarde d'Onde valide" }))
         }
     }
@@ -117,6 +122,27 @@ private fun BackupButtons() {
     Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ export.launch("onde-sauvegarde.json") }) { Text("Exporter") }
         FilledTonalButton({ import.launch(arrayOf("*/*")) }) { Text("Importer") }
+    }
+}
+
+@Composable
+private fun AutoBackupRow() {
+    val app = LocalApp.current
+    val folder by app.settings.backupFolder.flow.collectAsStateWithLifecycle()
+    val at by app.settings.backupAt.flow.collectAsStateWithLifecycle()
+    val failed by app.settings.backupFailed.flow.collectAsStateWithLifecycle()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) app.scope.launch { app.autoBackup.choose(uri) }
+    }
+    val status = when {
+        folder.isEmpty() -> "Choisis un dossier : une copie par semaine, les 4 dernières sont gardées"
+        failed -> "Dossier inaccessible, touche pour en choisir un autre"
+        else -> "Chaque semaine dans « ${Uri.decode(folder).substringAfterLast(':').ifEmpty { "stockage" }} »" +
+            if (at > 0) ", dernière le ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))}" else ""
+    }
+    Row(Modifier.fillMaxWidth().clickable { pick.launch(null) }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Labels("Sauvegarde automatique", status, Modifier.weight(1f).padding(end = 16.dp))
+        Switch(folder.isNotEmpty(), { on -> if (on) pick.launch(null) else app.autoBackup.disable() })
     }
 }
 

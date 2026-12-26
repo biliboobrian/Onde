@@ -33,19 +33,19 @@ class Radios(private val youtube: YouTube, private val library: LibraryDao) {
         blend(seeds.mapNotNull { it.getOrNull() }.filter { !it.isBlocked(blocked) })
     }
 
-    /** Entrelace les mix de plusieurs titres. */
-    suspend fun blend(seeds: List<Track>): List<Track> = coroutineScope {
-        val mixes = seeds.map { seed -> async { listOf(seed) + attempt { similar(seed.id) }.getOrDefault(emptyList()) } }.awaitAll()
+    /** Entrelace les mix de plusieurs titres, sans les morceaux dont la clé est dans [avoid]. */
+    suspend fun blend(seeds: List<Track>, avoid: Set<String> = emptySet()): List<Track> = coroutineScope {
+        val mixes = seeds.map { seed -> async { listOf(seed) + attempt { similar(seed.id, avoid) }.getOrDefault(emptyList()) } }.awaitAll()
         val longest = mixes.maxOfOrNull { it.size } ?: 0
         (0 until longest).flatMap { i -> mixes.mapNotNull { it.getOrNull(i) } }.distinctBy { it.key }
     }
 
     /** Prolonge [start] avec des titres similaires jusqu'à [seconds] de musique. */
-    suspend fun extendTo(start: List<Track>, seconds: Int): List<Track> {
+    suspend fun extendTo(start: List<Track>, seconds: Int, avoid: Set<String> = emptySet()): List<Track> {
         val result = start.toMutableList()
         var fruitless = 0
         while (result.isNotEmpty() && result.sumOf { it.duration } < seconds && fruitless < 4) {
-            val more = attempt { similar(result.random().id, result.mapTo(HashSet()) { it.key }) }.getOrDefault(emptyList())
+            val more = attempt { similar(result.random().id, result.mapTo(HashSet(avoid)) { it.key }) }.getOrDefault(emptyList())
             if (more.isEmpty()) fruitless++ else { fruitless = 0; result += more }
             delay(700) // ménage YouTube, qui bloque les rafales de requêtes
         }

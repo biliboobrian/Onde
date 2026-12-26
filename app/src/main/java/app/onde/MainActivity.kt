@@ -33,6 +33,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.onde.data.AutoBackup
 import app.onde.playback.ImportWorker
 import app.onde.ui.*
 import kotlinx.coroutines.launch
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
         if (launching) {
             receiveShare(intent)
             app.scope.launch { ImportWorker.resume(app) }
+            app.scope.launch { app.autoBackup.runIfDue() }
         }
         setContent {
             CompositionLocalProvider(LocalApp provides app) {
@@ -101,6 +103,8 @@ private fun App() {
     val seed = rememberCoverSeed(player.track?.cover)
     val sheets = remember { Sheets() }
     val snackbar = remember { SnackbarHostState() }
+    val backupFailed by app.settings.backupFailed.flow.collectAsStateWithLifecycle()
+    LaunchedEffect(backupFailed) { if (backupFailed) snackbar.showSnackbar(AutoBackup.FAILED, withDismissAction = true, duration = SnackbarDuration.Long) }
     LaunchedEffect(Unit) { app.messages.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) } }
 
     if (Build.VERSION.SDK_INT >= 33) {

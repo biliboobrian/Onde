@@ -4,12 +4,16 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Export et import de la bibliothèque dans un fichier JSON. */
-class Backup(private val library: LibraryDao) {
+/** Export et import de la bibliothèque dans un fichier JSON. Le mix du jour, [mixId], n'est pas exporté : il est refait chaque nuit. */
+class Backup(private val library: LibraryDao, private val mixId: Long) {
     data class Summary(val playlists: Int, val liked: Int)
 
+    private suspend fun saved() = library.playlists().first().filter { it.id != mixId }
+
+    suspend fun isEmpty() = saved().isEmpty() && library.liked().first().isEmpty()
+
     suspend fun export(): String {
-        val playlists = library.playlists().first().reversed().map { p ->
+        val playlists = saved().reversed().map { p ->
             JSONObject().put("name", p.name).put("offline", p.offline).put("tracks", write(library.playlistTracks(p.id).first()))
         }
         val blocked = library.blocked().first().map { JSONObject().put("key", it.key).put("label", it.label) }

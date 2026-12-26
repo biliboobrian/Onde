@@ -3,12 +3,14 @@ package app.onde.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -22,6 +24,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.RemotePlaylist
 import app.onde.data.Track
+import app.onde.data.TrackSort
+import app.onde.data.matches
+import app.onde.data.searchWords
+import app.onde.data.sortedBy
 import app.onde.data.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
@@ -65,6 +71,12 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
     // Copie locale pour que le glisser-déposer soit immédiat ; la base est mise à jour au relâchement.
     var tracks by remember(stored) { mutableStateOf(stored.orEmpty()) }
     val importing by remember(id) { app.library.wanted(id).map { it.isNotEmpty() } }.collectAsStateWithLifecycle(true)
+    var query by rememberSaveable(id) { mutableStateOf("") }
+    var sort by rememberSaveable(id) { mutableStateOf(TrackSort.Default) }
+    val sorted = remember(tracks, sort) { tracks.sortedBy(sort) }
+    val shown = remember(sorted, query) { searchWords(query).let { words -> if (words.isEmpty()) sorted else sorted.filter { it.matches(words) } } }
+    // Déplacer un titre n'a de sens que dans la liste complète et dans son ordre.
+    val movable = sort == TrackSort.Default && shown.size == tracks.size
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -78,7 +90,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
             item(key = "header") {
                 val ready = tracks.count { it.id in cache.complete }
                 val status = if (p.offline && ready < tracks.size) "\n$ready sur ${tracks.size} téléchargés" else ""
-                Header(p.name, countLabel(tracks) + status, tracks.firstOrNull()?.cover, tracks) {
+                Header(p.name, countLabel(tracks) + status, tracks.firstOrNull()?.cover, sorted) {
                     FilledTonalIconToggleButton(p.offline, { on -> app.scope.launch { app.library.setPlaylistOffline(id, on) } }) {
                         Icon(if (p.offline) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                             if (p.offline) "Ne plus garder hors-ligne" else "Garder hors-ligne")
@@ -87,12 +99,17 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
                     IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Supprimer") }
                 }
                 ImportStatus(id)
+                if (tracks.size > 7) Row(Modifier.padding(start = Gutter, end = 12.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterField(query, "Chercher dans la playlist", Modifier.weight(1f)) { query = it }
+                    SortButton(sort) { sort = it }
+                }
+                if (shown.isEmpty() && tracks.isNotEmpty()) Text("Aucun titre ne correspond", Modifier.padding(Gutter).alpha(0.66f))
             }
-            itemsIndexed(tracks, { _, t -> t.id }) { i, t ->
+            items(shown, { it.id }) { t ->
                 ReorderableItem(reorder, t.id) { dragging ->
                     Surface(tonalElevation = if (dragging) 6.dp else 0.dp, color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
-                        TrackRow(t, { app.player.play(tracks, i) }, onMenu = { sheets.open(t, id) }) {
-                            IconButton({}, Modifier.draggableHandle(onDragStopped = {
+                        TrackRow(t, { app.player.play(sorted, sorted.indexOf(t)) }, onMenu = { sheets.open(t, id) }) {
+                            if (movable) IconButton({}, Modifier.draggableHandle(onDragStopped = {
                                 val order = tracks.map { it.id }
                                 app.scope.launch { app.library.reorder(id, order) }
                             })) { Icon(Icons.Rounded.DragHandle, "Déplacer", Modifier.alpha(0.5f)) }

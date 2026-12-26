@@ -1,6 +1,8 @@
 package app.onde
 
+import app.onde.data.AutoBackup
 import app.onde.data.Track
+import app.onde.data.TrackSort
 import app.onde.data.Updater.Companion.isNewer
 import app.onde.data.Updater.Companion.summary
 import app.onde.data.artistKey
@@ -10,7 +12,10 @@ import app.onde.data.audioVersionIn
 import app.onde.data.blockedArtistKey
 import app.onde.data.isBlocked
 import app.onde.data.looksLikeClip
+import app.onde.data.matches
+import app.onde.data.searchWords
 import app.onde.data.songKey
+import app.onde.data.sortedBy
 import app.onde.playback.LoudnessMeter
 import app.onde.playback.volumeFor
 import org.junit.Assert.*
@@ -83,6 +88,22 @@ class LogicTest {
         assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 400).audioVersionIn(studio))
         assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 0).audioVersionIn(studio))
         assertNull(t("Lone Digger (Official Video)", "Un homonyme", 230).audioVersionIn(studio))
+    }
+
+    @Test fun `recherche et tri dans la bibliothèque`() {
+        val list = listOf(t("Été 90", "Thérapie Taxi", 200), t("Alors on danse", "Stromae", 208), t("L'enfer", "Stromae", 190))
+        assertEquals(listOf("Été 90"), list.filter { it.matches(searchWords("taxi ETE")) }.map { it.title })
+        assertEquals(2, list.count { it.matches(searchWords("strom")) })
+        assertEquals(0, list.count { it.matches(searchWords("stromae taxi")) })
+        assertEquals(listOf("Alors on danse", "Été 90", "L'enfer"), list.sortedBy(TrackSort.Title).map { it.title })
+        assertEquals(listOf("Alors on danse", "L'enfer", "Été 90"), list.sortedBy(TrackSort.Artist).map { it.title })
+        assertEquals(list, list.sortedBy(TrackSort.Default))
+    }
+
+    @Test fun `seules les vieilles sauvegardes automatiques sont supprimées`() {
+        val names = listOf("onde-sauvegarde.json", "photo.jpg", "onde-sauvegarde-2026-12-01 (copie).json") + (1..6).map { "onde-sauvegarde-2026-12-0$it.json" }
+        assertEquals(listOf("onde-sauvegarde-2026-12-02.json", "onde-sauvegarde-2026-12-01.json"), AutoBackup.outdated(names))
+        assertEquals(emptyList<String>(), AutoBackup.outdated(names.take(4)))
     }
 
     @Test fun `comparaison des versions`() {

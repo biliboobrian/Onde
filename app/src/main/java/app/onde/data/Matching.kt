@@ -104,3 +104,20 @@ fun SongRef.matchIn(songs: List<Track>): Track? {
     val bare = artists().mapNotNullTo(HashSet()) { bareKey(title, it) }
     return songs.filter { it.duration > 0 && gap(it) <= 4 && bareKey(it.title, it.artist) in bare }.minByOrNull(::gap)
 }
+
+/** Mots d'une recherche dans la bibliothèque, sans accents ni majuscules. */
+fun searchWords(query: String) = plain(query).split(separators).filter { it.isNotEmpty() }
+
+/** Vrai si tous les mots figurent dans [text], même en partie. */
+fun matches(text: String, words: List<String>): Boolean = plain(text).let { t -> words.all { it in t } }
+
+fun Track.matches(words: List<String>) = matches("$title $artist", words)
+
+enum class TrackSort(val label: String) { Default("Ordre d'origine"), Title("Titre"), Artist("Artiste"), Duration("Durée") }
+
+fun List<Track>.sortedBy(sort: TrackSort): List<Track> = when (sort) {
+    TrackSort.Default -> this
+    TrackSort.Title -> sortedBy { plain(it.title) }
+    TrackSort.Artist -> sortedWith(compareBy({ plain(it.artist) }, { plain(it.title) }))
+    TrackSort.Duration -> sortedBy { it.duration }
+}
