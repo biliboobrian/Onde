@@ -76,7 +76,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
     val sorted = remember(tracks, sort) { tracks.sortedBy(sort) }
     val shown = remember(sorted, query) { searchWords(query).let { words -> if (words.isEmpty()) sorted else sorted.filter { it.matches(words) } } }
     // Déplacer un titre n'a de sens que dans la liste complète et dans son ordre.
-    val movable = sort == TrackSort.Default && shown.size == tracks.size
+    val movable = sort == TrackSort.Default && shown.size == tracks.size && !LocalLayout.current.tv
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()

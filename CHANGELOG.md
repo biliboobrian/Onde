@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.9
+
+- Tablette : onglets dans un rail à gauche, lecteur toujours affiché à droite en paysage, playlists en grille et ambiances sur plusieurs colonnes
+- Télévision : Onde apparaît dans le lanceur Android TV et se pilote à la télécommande ; un appui long sur OK ouvre les options d'un titre, et la recherche se dicte au micro
+
 ## 1.0.8
 
 - Fondu entre les titres : la fin d'un titre se mêle au début du suivant pendant 6 secondes (réglable dans Réglages › Lecture)

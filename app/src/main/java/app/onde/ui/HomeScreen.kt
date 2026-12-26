@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,8 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
     var planning by remember { mutableStateOf(false) }
     if (planning) TripSheet(most + liked + history) { planning = false }
 
+    val tv = LocalLayout.current.tv
+    val columns = (LocalLayout.current.width / 200.dp).toInt().coerceIn(2, 4)
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {
             ScreenTitle("Onde") {
@@ -57,7 +60,8 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
             }
         }
         if (radioLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter)) }
-        item {
+        // Une télévision ne part pas en voyage.
+        if (!tv) item {
             Surface(
                 { planning = true }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
                 enabled = !preparing, shape = CoverShape, color = MaterialTheme.colorScheme.primaryContainer,
@@ -102,7 +106,7 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
         if (history.isNotEmpty()) item { TrackPages("Écoutés récemment", history) }
         if (most.size >= 3) item { TrackPages("Les plus écoutés", most) }
         item { ShelfHeader("Radios par ambiance", if (seeds.isEmpty()) "Choisis un style, la musique démarre toute seule" else null) }
-        items(moods.chunked(2)) { pair ->
+        items(moods.chunked(columns)) { pair ->
             Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { mood ->
                     Box(
@@ -112,6 +116,8 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
                         contentAlignment = Alignment.CenterStart,
                     ) { Text(mood.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                 }
+                // La dernière rangée garde des cases de la même largeur.
+                repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -130,7 +136,9 @@ private fun TrackPages(title: String, tracks: List<Track>) {
     val sheets = LocalSheets.current
     val pages = tracks.chunked(3)
     ShelfHeader(title, onShuffle = { app.player.play(tracks, shuffle = true) })
-    HorizontalPager(rememberPagerState { pages.size }, contentPadding = PaddingValues(end = 40.dp), verticalAlignment = Alignment.Top) { page ->
+    // Sur un écran large, plusieurs pages tiennent côte à côte.
+    val size = if (LocalLayout.current.width >= 600.dp) PageSize.Fixed(360.dp) else PageSize.Fill
+    HorizontalPager(rememberPagerState { pages.size }, contentPadding = PaddingValues(end = 40.dp), pageSize = size, verticalAlignment = Alignment.Top) { page ->
         Column {
             pages.getOrNull(page)?.forEachIndexed { i, t ->
                 TrackRow(t, { app.player.play(tracks, page * 3 + i) }, onMenu = { sheets.open(t) })

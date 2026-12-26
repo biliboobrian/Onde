@@ -2,6 +2,7 @@ package app.onde
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -95,6 +98,7 @@ private enum class Root(val route: String, val label: String, val icon: ImageVec
     Library("library", "Bibliothèque", Icons.Rounded.Bookmark),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun App() {
     val app = LocalApp.current
@@ -102,6 +106,8 @@ private fun App() {
     val coverColors by app.settings.coverColors.flow.collectAsStateWithLifecycle()
     val seed = rememberCoverSeed(player.track?.cover)
     val sheets = remember { Sheets() }
+    val context = LocalContext.current
+    val tv = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     val snackbar = remember { SnackbarHostState() }
     val backupFailed by app.settings.backupFailed.flow.collectAsStateWithLifecycle()
     LaunchedEffect(backupFailed) { if (backupFailed) snackbar.showSnackbar(AutoBackup.FAILED, withDismissAction = true, duration = SnackbarDuration.Long) }
@@ -115,67 +121,86 @@ private fun App() {
     CompositionLocalProvider(LocalSheets provides sheets) {
         OndeTheme(if (coverColors) seed else DefaultSeed) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Box(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val layout = Layout.of(maxWidth, maxHeight, tv, player.track != null)
                     val nav = rememberNavController()
                     val progress = remember { Animatable(0f) }
                     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val barHeight = 64.dp + inset
+                    val barHeight = (if (layout.rail) 0.dp else 64.dp) + inset
+                    // Le lecteur fixe remplace celui qui se déploie.
+                    LaunchedEffect(layout.panel) { if (layout.panel) progress.snapTo(0f) }
 
                     val scope = rememberCoroutineScope()
                     sheets.openArtist = { name ->
                         scope.launch { progress.animateTo(0f) }
                         nav.navigate("artist/${Uri.encode(name)}") { launchSingleTop = true }
                     }
-
-                    NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
-                        val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
-                        composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, openPlaylist) { nav.navigateRoot(Root.Library) } }
-                        composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
-                        composable(Root.Library.route) { LibraryScreen(openPlaylist) }
-                        composable("artist/{name}") { entry ->
-                            ArtistScreen(entry.arguments!!.getString("name")!!, { nav.popBackStack() }, sheets.openArtist) { nav.navigate("remote/${Uri.encode(it)}") }
-                        }
-                        composable("settings") { SettingsScreen { nav.popBackStack() } }
-                        composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!.toLong()) { nav.popBackStack() } }
-                        composable("remote/{url}") { entry ->
-                            RemotePlaylistScreen(entry.arguments!!.getString("url")!!, { nav.popBackStack() }) { id ->
-                                nav.popBackStack(); openPlaylist(id)
-                            }
-                        }
-                    }
-
-                    // Garde l'heure et la batterie lisibles quand le contenu défile dessous.
-                    val tint = MaterialTheme.colorScheme.background
-                    Spacer(
-                        Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-                            .background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0.85f), 1f to Color.Transparent))
-                    )
-
                     val route = nav.currentBackStackEntryAsState().value?.destination?.route
                     var root by remember { mutableStateOf(Root.Home) }
                     LaunchedEffect(route) { Root.entries.find { it.route == route }?.let { root = it } }
-                    NavigationBar(
-                        Modifier.align(Alignment.BottomCenter).height(barHeight).graphicsLayer { translationY = size.height * progress.value },
-                    ) {
-                        Root.entries.forEach { r ->
-                            NavigationBarItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) })
-                        }
-                    }
 
-                    OndeTheme(seed) { PlayerSheet(progress, barHeight) }
-                    // En haut quand le lecteur est ouvert, pour ne pas masquer ses commandes.
-                    val expanded by remember { derivedStateOf { progress.value > 0.5f } }
-                    SnackbarHost(
-                        snackbar,
-                        if (expanded) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
-                        else Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 80.dp),
-                    )
-                    SheetHost(sheets)
-                    ImportDialog { id ->
-                        scope.launch { progress.animateTo(0f) }
-                        nav.navigate("playlist/$id")
+                    CompositionLocalProvider(LocalLayout provides layout, LocalRippleConfiguration provides if (tv) TvRipple else LocalRippleConfiguration.current) {
+                        // Les bords d'une télévision peuvent être rognés.
+                        Row(Modifier.fillMaxSize().padding(horizontal = if (tv) 24.dp else 0.dp, vertical = if (tv) 12.dp else 0.dp)) {
+                            // Trois groupes pour la télécommande : gauche et droite passent de l'un à l'autre, où que soit leur contenu.
+                            if (layout.rail) NavigationRail(Modifier.focusGroup(), containerColor = Color.Transparent) {
+                                Spacer(Modifier.weight(1f))
+                                Root.entries.forEach { r ->
+                                    NavigationRailItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) }, Modifier.padding(vertical = 8.dp))
+                                }
+                                Spacer(Modifier.weight(1f))
+                            }
+                            Box(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
+                                NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
+                                    val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
+                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, openPlaylist) { nav.navigateRoot(Root.Library) } }
+                                    composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
+                                    composable(Root.Library.route) { LibraryScreen(openPlaylist) }
+                                    composable("artist/{name}") { entry ->
+                                        ArtistScreen(entry.arguments!!.getString("name")!!, { nav.popBackStack() }, sheets.openArtist) { nav.navigate("remote/${Uri.encode(it)}") }
+                                    }
+                                    composable("settings") { SettingsScreen { nav.popBackStack() } }
+                                    composable("playlist/{id}") { PlaylistScreen(it.arguments!!.getString("id")!!.toLong()) { nav.popBackStack() } }
+                                    composable("remote/{url}") { entry ->
+                                        RemotePlaylistScreen(entry.arguments!!.getString("url")!!, { nav.popBackStack() }) { id ->
+                                            nav.popBackStack(); openPlaylist(id)
+                                        }
+                                    }
+                                }
+
+                                // Garde l'heure et la batterie lisibles quand le contenu défile dessous.
+                                val tint = MaterialTheme.colorScheme.background
+                                Spacer(
+                                    Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                                        .background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0.85f), 1f to Color.Transparent))
+                                )
+
+                                if (!layout.rail) NavigationBar(
+                                    Modifier.align(Alignment.BottomCenter).height(barHeight).graphicsLayer { translationY = size.height * progress.value },
+                                ) {
+                                    Root.entries.forEach { r ->
+                                        NavigationBarItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) })
+                                    }
+                                }
+
+                                if (!layout.panel) OndeTheme(seed) { PlayerSheet(progress, barHeight) }
+                                // En haut quand le lecteur est ouvert, pour ne pas masquer ses commandes.
+                                val expanded by remember { derivedStateOf { progress.value > 0.5f } }
+                                SnackbarHost(
+                                    snackbar,
+                                    if (expanded) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
+                                    else Modifier.align(Alignment.BottomCenter).padding(bottom = BottomSpace - 8.dp),
+                                )
+                            }
+                            if (layout.panel && player.track != null) OndeTheme(seed) { PlayerPanel(Modifier.width(Layout.Panel).fillMaxHeight().focusGroup()) }
+                        }
+                        SheetHost(sheets)
+                        ImportDialog { id ->
+                            scope.launch { progress.animateTo(0f) }
+                            nav.navigate("playlist/$id")
+                        }
+                        UpdateDialog()
                     }
-                    UpdateDialog()
                 }
             }
         }

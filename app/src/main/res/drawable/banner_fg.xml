@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <group android:translateX="-18">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
+            android:pathData="M62,84 V96 M74,74 V106 M86,64 V116 M98,76 V104 M110,84 V96" />
+        <!-- « Onde » -->
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M140,88 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0 M190,80 V106 M190,92 a12,12 0 0,1 24,0 V106 M227,93 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0 M253,66 V106 M268,93 H294 a13,13 0 1,0 -4,9.5" />
+    </group>
+</vector>

@@ -41,6 +41,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val blocked by remember { app.library.blocked() }.collectAsStateWithLifecycle(emptyList())
     val limit by s.cacheLimitMb.flow.collectAsStateWithLifecycle()
     val auto = (cache.bytes - cache.pinnedBytes) / (1024 * 1024)
+    val tv = LocalLayout.current.tv
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item { ScreenTitle("Réglages", onBack) }
 
@@ -102,8 +103,11 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
 
         item { Section("Données") }
-        item { BackupButtons() }
-        item { AutoBackupRow() }
+        // Une télévision n'a pas de sélecteur de fichiers.
+        if (!tv) {
+            item { BackupButtons() }
+            item { AutoBackupRow() }
+        }
         item {
             TextButton({ scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } },
                 Modifier.padding(horizontal = 12.dp)) { Text("Effacer l'historique") }

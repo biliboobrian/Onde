@@ -1,5 +1,12 @@
 package app.onde.ui
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import app.onde.data.sourceName
 import app.onde.data.TrackSort
 import androidx.compose.ui.text.input.ImeAction
@@ -50,9 +57,13 @@ import coil3.size.Size
 val CoverShape = RoundedCornerShape(12.dp)
 val Gutter = 24.dp
 
-/** Place réservée en bas des listes : mini-lecteur, barre d'onglets et barre système (gestes ou trois boutons). */
+/** Place réservée en bas des listes : mini-lecteur et barre d'onglets quand ils sont là, et barre système (gestes ou trois boutons). */
 val BottomSpace: Dp
-    @Composable get() = 64.dp + 64.dp + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    @Composable get() {
+        val layout = LocalLayout.current
+        return (if (layout.panel) 0.dp else 64.dp) + (if (layout.rail) 0.dp else 64.dp) + 24.dp +
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
 
 fun formatTime(ms: Long): String {
     val s = ms.coerceAtLeast(0) / 1000
@@ -138,7 +149,10 @@ fun TrackRow(
     val active = current ?: (player.track?.id == track.id)
     val cached = track.id in cache.complete
     Row(
-        modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onMenu)
+        modifier.fillMaxWidth()
+            // À la télécommande : un appui long sur OK, ou la touche Menu, ouvre les options.
+            .onKeyEvent { event -> (event.key == Key.Menu && onMenu != null).also { if (it && event.type == KeyEventType.KeyUp) onMenu?.invoke() } }
+            .combinedClickable(onClick = onClick, onLongClick = onMenu)
             .alpha(if (network.online || cached) 1f else 0.4f)
             .padding(start = Gutter, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -240,6 +254,17 @@ fun Message(icon: ImageVector, title: String, text: String, action: String? = nu
     }
 }
 
+/** Sur une télévision, haut et bas quittent un champ de saisie au lieu d'y rester bloqués. */
+fun Modifier.leaveWithArrows() = composed {
+    if (!LocalLayout.current.tv) return@composed this
+    val focus = LocalFocusManager.current
+    onPreviewKeyEvent { event ->
+        val direction = when (event.key) { Key.DirectionDown -> FocusDirection.Down; Key.DirectionUp -> FocusDirection.Up; else -> null }
+        if (direction != null && event.type == KeyEventType.KeyDown) focus.moveFocus(direction)
+        direction != null
+    }
+}
+
 fun Modifier.verticalScrollable() = composed { verticalScroll(rememberScrollState()) }
 
 @Composable
@@ -263,7 +288,7 @@ fun FilterField(query: String, hint: String, modifier: Modifier = Modifier, onCh
     val focus = LocalFocusManager.current
     BackHandler(query.isNotEmpty()) { onChange(""); focus.clearFocus() }
     TextField(
-        query, onChange, modifier, singleLine = true, shape = CircleShape,
+        query, onChange, modifier.leaveWithArrows(), singleLine = true, shape = CircleShape,
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange(""); focus.clearFocus() }) { Icon(Icons.Rounded.Close, "Effacer") } },

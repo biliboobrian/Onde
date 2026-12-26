@@ -3,6 +3,9 @@ package app.onde.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -77,6 +80,16 @@ fun LibraryScreen(onPlaylist: (Long) -> Unit) {
 private fun Playlists(onPlaylist: (Long) -> Unit) {
     val app = LocalApp.current
     val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(null)
+    // Sur un écran large, une grille de pochettes plutôt qu'une liste.
+    if (LocalLayout.current.width >= 600.dp && playlists?.isEmpty() == false) return LazyVerticalGrid(
+        GridCells.Adaptive(160.dp), contentPadding = PaddingValues(start = Gutter - 4.dp, end = Gutter - 4.dp, bottom = BottomSpace + 72.dp),
+    ) {
+        gridItems(playlists.orEmpty(), { it.id }) { p ->
+            Box(contentAlignment = Alignment.Center) {
+                MediaCard(p.name, titles(p.count), p.cover, { onPlaylist(p.id) }, stacked = true, badge = if (p.offline) Icons.Rounded.DownloadDone else null)
+            }
+        }
+    }
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace + 72.dp)) {
         if (playlists?.isEmpty() == true) item {
             Message(Icons.AutoMirrored.Rounded.PlaylistAdd, "Aucune playlist", "Crée-en une, enregistre un album depuis la recherche, ou importe une playlist Deezer, Spotify ou YouTube.")

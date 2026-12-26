@@ -3,6 +3,7 @@ package app.onde.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import app.onde.data.Track
 import app.onde.playback.PlayerState
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -93,21 +96,7 @@ fun PlayerSheet(progress: Animatable<Float, AnimationVector1D>, bottomBar: Dp) {
             if (p > 0f) Backdrop(track.cover, Modifier.matchParentSize().alpha(p))
 
             // Barre du haut
-            if (p > 0.5f) Row(
-                Modifier.padding(top = top).fillMaxWidth().height(64.dp).alpha((p - 0.5f) * 2).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val radio by app.radio.collectAsStateWithLifecycle()
-                val sheets = LocalSheets.current
-                IconButton({ animate(0f) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Réduire") }
-                IconButton({ sheets.equalizer = true }) { Icon(Icons.Rounded.Tune, "Égaliseur") }
-                Text(
-                    radio ?: "En cours de lecture", Modifier.weight(1f).wrapContentWidth().basicMarquee(), maxLines = 1,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                SleepButton()
-                IconButton({ sheets.open(track) }) { Icon(Icons.Rounded.MoreHoriz, "Options") }
-            }
+            if (p > 0.5f) TopBar(track, Modifier.padding(top = top).alpha((p - 0.5f) * 2)) { animate(0f) }
 
             // Pochette, commune aux deux états. Un glissement horizontal change de titre.
             val coverSize = lerp(Mini, bigCover, p)
@@ -131,14 +120,53 @@ fun PlayerSheet(progress: Animatable<Float, AnimationVector1D>, bottomBar: Dp) {
             if (p < 0.5f) MiniControls(state, Modifier.alpha(1 - p * 2))
             if (p > 0.4f) Column(
                 Modifier.fillMaxSize().padding(top = expandedTop + bigCover, bottom = bottom).alpha(((p - 0.4f) / 0.6f).coerceIn(0f, 1f)),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                FullControls(state)
-                BottomActions { showQueue = true }
+                // Sur une tablette tenue droite, les commandes ne s'étirent pas d'un bord à l'autre.
+                Box(Modifier.widthIn(max = 560.dp)) { FullControls(state) }
+                Box(Modifier.widthIn(max = 560.dp)) { BottomActions { showQueue = true } }
             }
         }
     }
     if (showQueue) QueueSheet(state) { showQueue = false }
+}
+
+/** Lecteur toujours affiché, à droite des écrans larges. */
+@Composable
+fun PlayerPanel(modifier: Modifier) {
+    val state by LocalApp.current.player.state.collectAsStateWithLifecycle()
+    val track = state.track ?: return
+    var showQueue by remember { mutableStateOf(false) }
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Backdrop(track.cover, Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            TopBar(track, Modifier, null)
+            // La pochette prend la place que laissent les commandes.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Cover(track.cover, Modifier.size(minOf(maxWidth - 48.dp, maxHeight - 16.dp).coerceAtLeast(0.dp)), fullSize = true)
+            }
+            FullControls(state)
+            BottomActions { showQueue = true }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    if (showQueue) QueueSheet(state) { showQueue = false }
+}
+
+@Composable
+private fun TopBar(track: Track, modifier: Modifier, onCollapse: (() -> Unit)?) {
+    val radio by LocalApp.current.radio.collectAsStateWithLifecycle()
+    val sheets = LocalSheets.current
+    Row(modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onCollapse != null) IconButton(onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, "Réduire") }
+        IconButton({ sheets.equalizer = true }) { Icon(Icons.Rounded.Tune, "Égaliseur") }
+        Text(
+            radio ?: "En cours de lecture", Modifier.weight(1f).wrapContentWidth().basicMarquee(), maxLines = 1,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        SleepButton()
+        IconButton({ sheets.open(track) }) { Icon(Icons.Rounded.MoreHoriz, "Options") }
+    }
 }
 
 private fun size(dp: Dp, density: androidx.compose.ui.unit.Density) = with(density) { dp.toPx() }
@@ -215,6 +243,7 @@ private fun FullControls(state: PlayerState) {
     val liked = (saved?.likedAt ?: 0) > 0
     val progress by playbackProgress(state)
     var seeking by remember(track.id) { mutableStateOf<Float?>(null) }
+    var focused by remember { mutableStateOf(false) }
     val duration = player.duration.coerceAtLeast(1)
     val accent = MaterialTheme.colorScheme.tertiary
 
@@ -236,9 +265,13 @@ private fun FullControls(state: PlayerState) {
         SideEffect { slider.value = fraction }
         Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Slider(
-                slider, { seeking = it }, Modifier.fillMaxWidth(),
+                slider, { seeking = it }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 onValueChangeFinished = { seeking?.let { player.seek((it * duration).toLong()) }; seeking = null },
-                thumb = { Box(Modifier.size(20.dp).background(accent, CircleShape)) },
+                // Cerclé quand la télécommande ou le clavier est dessus : gauche et droite déplacent alors la lecture.
+                thumb = {
+                    Box(Modifier.size(20.dp).background(accent, CircleShape)
+                        .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier))
+                },
                 track = {
                     // Trait fin à trois niveaux : total, mis en mémoire, joué.
                     val line = MaterialTheme.colorScheme.onSurface
@@ -299,6 +332,7 @@ private fun QueueSheet(state: PlayerState, onClose: () -> Unit) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val cache by app.cache.status.collectAsStateWithLifecycle()
+    val tv = LocalLayout.current.tv
     var queue by remember(state.queue) { mutableStateOf(state.queue) }
     val list = rememberLazyListState(maxOf(0, state.index))
     var dragged by remember { mutableStateOf<Long?>(null) }
@@ -323,7 +357,8 @@ private fun QueueSheet(state: PlayerState, onClose: () -> Unit) {
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent) {
                         TrackRow(entry.track, { app.player.jumpTo(i) }, current = i == state.index) {
                             IconButton({ app.player.removeAt(i) }) { Icon(Icons.Rounded.Close, "Retirer", Modifier.alpha(0.5f)) }
-                            IconButton({}, Modifier.draggableHandle(
+                            // Déplacer demande un glissement du doigt.
+                            if (!tv) IconButton({}, Modifier.draggableHandle(
                                 onDragStarted = { dragged = entry.uid },
                                 onDragStopped = {
                                     val from = state.queue.indexOfFirst { it.uid == dragged }

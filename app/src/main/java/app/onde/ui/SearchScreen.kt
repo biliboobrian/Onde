@@ -1,5 +1,10 @@
 package app.onde.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -101,19 +106,31 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     val recent by app.settings.searches.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
     val youtube by app.settings.youtube.flow.collectAsStateWithLifecycle()
-    val stopEditing = { editing = false; keyboard?.hide(); focus.clearFocus() }
+    val tv = LocalLayout.current.tv
+    // À la télécommande, la sélection reste sur le champ : l'effacer la ferait sauter ailleurs.
+    val stopEditing = { editing = false; keyboard?.hide(); if (!tv) focus.clearFocus() }
     val submit = { q: String -> if (q.isNotBlank()) { stopEditing(); model.submit(app, q) } }
     BackHandler(editing) { stopEditing() }
+    // À la télécommande, dicter va plus vite que le clavier à l'écran.
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(submit)
+    }
+    val dictate = {
+        val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        try { voice.launch(ask) } catch (_: ActivityNotFoundException) { app.messages.tryEmit("Recherche vocale indisponible sur cet appareil") }
+        Unit
+    }
 
     Column(Modifier.statusBarsPadding()) {
         TextField(
             model.text, { editing = true; model.type(app, it) },
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).leaveWithArrows(),
             interactionSource = touches,
             placeholder = { Text("Titres, artistes, albums…") },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
                 if (model.text.isNotEmpty()) IconButton({ model.type(app, ""); model.query = "" }) { Icon(Icons.Rounded.Close, "Effacer") }
+                else if (tv) IconButton(dictate) { Icon(Icons.Rounded.Mic, "Recherche vocale") }
             },
             singleLine = true, shape = CircleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
