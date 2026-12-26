@@ -72,6 +72,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         item { Section("Lecture") }
         item { Toggle("Enchaîner avec des titres similaires", "Quand la file d'attente se termine", s.autoplay) }
+        item { Toggle("Fondu entre les titres", "La fin d'un titre se mêle au début du suivant pendant 6 secondes", s.crossfade) }
         item { Toggle("Volume homogène", "Tous les titres sonnent au même niveau ; monte un peu le son général", s.evenVolume) }
         item {
             val on by s.equalizer.flow.collectAsStateWithLifecycle()

@@ -31,6 +31,7 @@ class Settings(context: Context) {
     val keepLikedOffline = bool("keepLikedOffline", false)
     val autoplay = bool("autoplay", true)
     val evenVolume = bool("evenVolume", true)
+    val crossfade = bool("crossfade", true)
     val equalizer = bool("equalizer", false)
     /** Gain de chaque bande, en décibels. */
     val eqGains = Pref<List<Int>>(prefs, { putString("eqGains", it.joinToString(",")) },

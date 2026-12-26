@@ -70,19 +70,24 @@ class PlaybackService : MediaLibraryService() {
     private var waitingForNetwork = false
     private val equalizer = EqualizerProcessor()
 
-    /** Volume du titre (« Volume homogène ») et fondu du minuteur, combinés. */
+    /** Volume du titre (« Volume homogène »), fondu du minuteur et fondu d'entrée du titre, combinés. */
     private var level = 1f
-        set(v) { field = v; player.volume = v * fade }
+        set(v) { field = v; player.volume = v * fade * entry }
     private var fade = 1f
-        set(v) { field = v; player.volume = level * v }
+        set(v) { field = v; player.volume = level * v * entry }
+    private var entry = 1f
+        set(v) { field = v; player.volume = level * fade * v }
+
+    /** Second lecteur du fondu enchaîné : voir [crossfade]. */
+    private var tail: ExoPlayer? = null
+    private var tailEqualizer: EqualizerProcessor? = null
+    private var crossfadeJob: Job? = null
+    private var ownSeek = false
+    private var faded = 0L
 
     override fun onCreate() {
         super.onCreate()
-        val renderers = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(equalizer)).build()
-        }
-        player = ExoPlayer.Builder(this, renderers)
+        player = ExoPlayer.Builder(this, renderers(equalizer))
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.cache.dataSourceFactory))
             // Tampon de 15 min : le titre en cours est chargé en entier dès que possible.
             .setLoadControl(
@@ -122,8 +127,9 @@ class PlaybackService : MediaLibraryService() {
                 prefetch()
             }
         }
-        scope.launch { combine(app.settings.equalizer.flow, app.settings.eqGains.flow) { on, gains -> gains.takeIf { on } }.collect { equalizer.gains = it } }
+        scope.launch { combine(app.settings.equalizer.flow, app.settings.eqGains.flow) { on, gains -> gains.takeIf { on } }.collect { equalizer.gains = it; tailEqualizer?.gains = it } }
         scope.launch { app.sleep.collectLatest(::followSleep) }
+        scope.launch { while (true) { delay(200); if (crossfadeJob?.isActive != true && crossfadeDue()) crossfade() } }
         // Mémorise la position pour reprendre au même endroit.
         scope.launch { while (true) { delay(15_000); if (player.isPlaying) saveQueue() } }
     }
@@ -144,6 +150,13 @@ class PlaybackService : MediaLibraryService() {
             saveQueue(); extendQueue(); prefetch()
         }
 
+        // Revenir sur un titre, ou s'y déplacer, redonne droit au fondu de fin.
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION || old.mediaItemIndex != new.mediaItemIndex) faded = 0
+            // Seul un geste de l'utilisateur rend la main au lecteur principal, pas les ajustements du lecteur.
+            if (!ownSeek && (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_REMOVE)) endCrossfade()
+        }
+
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) { saveQueue(); extendQueue(); prefetch() }
         }
@@ -153,12 +166,113 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Une pause rend la main au lecteur principal : voir crossfade.
+            if (!playWhenReady) endCrossfade()
             if (playWhenReady) { extendQueue(); prefetch() }
             else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.sleep.value = null
         }
 
-        override fun onPlayerError(error: PlaybackException) = recover(error)
+        override fun onPlayerError(error: PlaybackException) { endCrossfade(); recover(error) }
     }
+
+    private fun renderers(processor: EqualizerProcessor) = object : DefaultRenderersFactory(this) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(processor)).build()
+    }
+
+    /** Vrai dans les dernières secondes d'un titre, quand le suivant peut démarrer par-dessus. */
+    private fun crossfadeDue(): Boolean {
+        if (!app.settings.crossfade.value || !player.isPlaying || !player.hasNextMediaItem()) return false
+        if (player.repeatMode == Player.REPEAT_MODE_ONE || app.sleep.value == Sleep.EndOfTrack) return false
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || duration < 4 * CROSSFADE_MS) return false
+        if (duration - player.currentPosition !in 2_000..CROSSFADE_MS + LEAD_MS) return false
+        // Une seule tentative par titre : si elle échoue, il se termine normalement.
+        if (player.currentMediaItem?.uid == faded) return false
+        // Sans réseau, le titre suivant doit déjà être là : sinon l'enchaînement habituel choisit un titre en cache.
+        val next = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
+        return app.network.online || next in app.cache.status.value.complete
+    }
+
+    /**
+     * Fondu enchaîné, avec un second lecteur. Faire passer un titre d'un lecteur à l'autre en cours de route
+     * s'entend toujours (leurs positions ne sont connues qu'à un quart de seconde près) : chaque titre est donc
+     * joué du début à la fin par un seul lecteur, et les deux alternent.
+     *
+     * 1. Le lecteur principal termine son titre en baissant, pendant que le second commence le suivant.
+     * 2. Le principal passe alors au même titre, muet, et suit le second : c'est lui que voient l'interface,
+     *    la notification et la voiture.
+     * 3. À la fin de ce titre, le principal démarre le suivant en montant pendant que le second s'efface.
+     *
+     * Une pause, un déplacement ou un changement de titre rend la main au lecteur principal.
+     */
+    private fun crossfade() {
+        val current = player.currentMediaItem ?: return
+        val next = player.getMediaItemAt(player.nextMediaItemIndex)
+        faded = current.uid
+        val processor = EqualizerProcessor().apply { gains = equalizer.gains }
+        val second = ExoPlayer.Builder(this, renderers(processor))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app.cache.dataSourceFactory))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+            .build()
+        tail = second
+        tailEqualizer = processor
+        second.volume = 0f
+        second.setMediaItem(next)
+        second.prepare()
+        second.play()
+        crossfadeJob = scope.launch {
+            try {
+                fun alive() = player.playWhenReady && second.playerError == null
+                val limit = SystemClock.elapsedRealtime() + 3_000
+                while (alive() && !second.isPlaying && player.currentMediaItem?.uid == current.uid && SystemClock.elapsedRealtime() < limit) delay(10)
+                if (!alive() || !second.isPlaying || player.currentMediaItem?.uid != current.uid) return@launch
+
+                // 1. Le titre en cours baisse sur le lecteur principal, le suivant monte sur le second.
+                val volume = if (app.settings.evenVolume.value) volumeFor(app.library.loudness(next.mediaId)) else 1f
+                val length = (player.duration - player.currentPosition - 300).coerceIn(500, CROSSFADE_MS)
+                val began = SystemClock.elapsedRealtime()
+                while (alive() && player.currentMediaItem?.uid == current.uid) {
+                    val t = ((SystemClock.elapsedRealtime() - began).toFloat() / length).coerceIn(0f, 1f)
+                    entry = 1 - t
+                    second.volume = volume * fade * t
+                    delay(40)
+                }
+                if (!alive() || player.currentMediaItem?.uid != next.uid) return@launch
+
+                // 2. Le lecteur principal suit, muet. Le second reste seul à se faire entendre.
+                entry = 0f
+                own { player.seekTo(second.currentPosition + 250) }
+                while (alive() && second.playbackState != Player.STATE_ENDED && !(crossfadeDue() && player.hasNextMediaItem())) {
+                    second.volume = level * fade
+                    delay(100)
+                }
+                if (!alive() || second.playbackState == Player.STATE_ENDED) return@launch
+
+                // 3. Le lecteur principal démarre le titre suivant en montant, le second finit le sien en baissant.
+                faded = next.uid
+                val leaving = level
+                own { player.seekToNextMediaItem() }
+                val turned = SystemClock.elapsedRealtime()
+                while (alive()) {
+                    val t = ((SystemClock.elapsedRealtime() - turned).toFloat() / CROSSFADE_MS).coerceIn(0f, 1f)
+                    entry = t
+                    second.volume = leaving * fade * (1 - t)
+                    if (t >= 1f) break
+                    delay(40)
+                }
+            } finally {
+                entry = 1f
+                second.release()
+                if (tail === second) { tail = null; tailEqualizer = null }
+            }
+        }
+    }
+
+    /** Déplacement décidé par le fondu lui-même, à ne pas prendre pour un geste de l'utilisateur. */
+    private inline fun own(block: () -> Unit) { ownSeek = true; try { block() } finally { ownSeek = false } }
+
+    private fun endCrossfade() { crossfadeJob?.cancel() }
 
     private suspend fun followSleep(sleep: Sleep?) {
         fade = 1f
@@ -440,6 +554,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         saveQueue()
         app.sleep.value = null
+        tail?.release()
         scope.cancel()
         session?.release()
         session = null
@@ -447,5 +562,5 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private companion object { const val BUFFER_MS = 15 * 60 * 1000; const val FADE_MS = 15_000L }
+    private companion object { const val BUFFER_MS = 15 * 60 * 1000; const val FADE_MS = 15_000L; const val CROSSFADE_MS = 6_000L; const val LEAD_MS = 500L }
 }

@@ -57,6 +57,29 @@ private val clipWords = Regex("\\b(video|clip|mv|visuali[sz]er|lyrics?|paroles)\
 /** Dans un mix, une version audio porte un titre nu ; un clip s'appelle « Artiste - Titre » ou « Titre (Official Video) ». */
 fun Track.looksLikeClip() = dash.containsMatchIn(title) || clipWords.containsMatchIn(plain(title))
 
+/** Lieux et formats qui désignent à coup sûr un enregistrement public. */
+private val stage = Regex(
+    "\\b(festival|concert|unplugged|tomorrowland|coachella|glastonbury|lollapalooza|hellfest|woodstock|boiler room|tiny desk|" +
+        "dj set|live set|full set|en public|en live|world tour|tournee|tour (19|20)\\d\\d)\\b"
+)
+/** « live » seul est ambigu (« Live Forever », « Long Live ») : il compte entre parenthèses, après un tiret ou suivi d'un lieu. */
+private val liveMention = Regex(
+    "[(\\[][^)\\]]*\\blive\\b[^)\\]]*[)\\]]|\\s[-–—|]\\s*live\\b|" +
+        "\\blive\\s+(at|in|from|on|a|au|aux|en|@|session|sessions|version|performance|show|(19|20)\\d\\d)(\\s|$)"
+)
+private val liveQuery = Regex("\\b(live|lives|concert|concerts|festival|unplugged|session|sessions|set|tour|tournee|public)\\b")
+
+/** Enregistrement public (concert, festival, session), d'après son intitulé et son auteur. */
+fun looksLive(title: String, author: String = ""): Boolean {
+    val name = plain(title)
+    return liveMention.containsMatchIn(name) || stage.containsMatchIn(name) || stage.containsMatchIn(plain(author))
+}
+
+fun Track.isLive() = looksLive(title, artist)
+
+/** Vrai si la recherche [query] demande elle-même un concert, un festival ou une session. */
+fun wantsLive(query: String) = plain(query).let { liveQuery.containsMatchIn(it) || stage.containsMatchIn(it) }
+
 /** Lectures possibles d'un clip, en couples artiste-titre : la chaîne n'est pas toujours celle de l'artiste. */
 private fun Track.readings(): List<Pair<String, String>> {
     val parts = title.split(dash, limit = 2)

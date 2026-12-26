@@ -17,6 +17,8 @@ import app.onde.data.audioVersionIn
 import app.onde.data.blockedArtistKey
 import app.onde.data.isBlocked
 import app.onde.data.looksLikeClip
+import app.onde.data.looksLive
+import app.onde.data.wantsLive
 import app.onde.data.matches
 import app.onde.data.searchWords
 import app.onde.data.songKey
@@ -173,5 +175,23 @@ class LogicTest {
         assertEquals("SoundCloud", sourceName("sc:artiste:titre"))
         assertEquals("SoundCloud", sourceName("https://soundcloud.com/artiste/sets/album"))
         assertEquals("YouTube", sourceName("dQw4w9WgXcQ"))
+    }
+
+    @Test fun `les concerts ne sortent que sur demande`() {
+        for (title in listOf(
+            "One More Time (Live at Coachella 2006)", "Alive 2007 - Live", "Creep [Live]", "Around the World - Live in Paris",
+            "Fred again.. | Boiler Room: London", "Martin Garrix - Tomorrowland 2023", "Nirvana - MTV Unplugged", "Stromae en concert",
+            "Daft Punk live at Wireless Festival", "Angèle - Tiny Desk Concert", "Indochine - Central Tour 2022", "Solomun DJ set",
+        )) assertTrue(title, looksLive(title))
+        for (title in listOf(
+            "Live Forever", "Long Live", "Live and Let Die", "Live Your Life (feat. Rihanna)", "Tour de France", "One More Time",
+            "Get Lucky (Radio Edit)", "Titanium (feat. Sia)", "Alive", "Concerto pour une voix", "We Live for Love",
+        )) assertFalse(title, looksLive(title))
+        assertTrue(looksLive("Around the World", "Tomorrowland"))
+        assertTrue(wantsLive("daft punk live"))
+        assertTrue(wantsLive("stromae concert bercy"))
+        assertTrue(wantsLive("tomorrowland 2023"))
+        assertFalse(wantsLive("daft punk"))
+        assertFalse(wantsLive("oasis live forever").not()) // « live » dans la recherche suffit à tout montrer
     }
 }

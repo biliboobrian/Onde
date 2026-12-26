@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.8
+
+- Fondu entre les titres : la fin d'un titre se mêle au début du suivant pendant 6 secondes (réglable dans Réglages › Lecture)
+- Recherche et radios : les enregistrements en concert ou en festival ne sortent plus, sauf si la recherche les demande
+
 ## 1.0.7
 
 - SoundCloud rejoint YouTube : la recherche, les suggestions, les radios et les pages artiste puisent dans les deux, et chaque titre indique sa source

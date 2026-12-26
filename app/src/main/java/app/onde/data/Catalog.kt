@@ -15,13 +15,20 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
     private val useYouTube get() = settings.youtube.value
     private val useSoundCloud get() = settings.soundcloud.value
 
-    /** Résultats des fournisseurs, entrelacés : le premier de chacun, puis le deuxième, etc. */
+    /**
+     * Résultats des fournisseurs, entrelacés : le premier de chacun, puis le deuxième, etc. Les concerts et
+     * les festivals ne sont proposés que si [query] les demande.
+     */
     suspend fun search(query: String, filter: SearchFilter): SearchResults {
         val found = all(
             on(useYouTube) { youtube.search(query, filter) },
             on(useSoundCloud && filter in SOUNDCLOUD_FILTERS) { soundcloud.search(query, filter) },
         )
-        return SearchResults(interleave(found.map { it.tracks }).distinctBy { it.id }, interleave(found.map { it.playlists }))
+        val live = wantsLive(query)
+        return SearchResults(
+            interleave(found.map { it.tracks }).distinctBy { it.id }.filter { live || !it.isLive() },
+            interleave(found.map { it.playlists }).filter { live || !looksLive(it.name, it.author) },
+        )
     }
 
     suspend fun suggestions(query: String): List<String> =
@@ -33,14 +40,15 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
 
     /**
      * Titres similaires à [track], pris chez tous les fournisseurs et entrelacés. Chez l'autre fournisseur,
-     * on part du titre qui lui ressemble le plus.
+     * on part du titre qui lui ressemble le plus. Pas de concerts, sauf si [track] en est un.
      */
     suspend fun radio(track: Track): List<Track> {
         val here = isSoundCloud(track.id)
+        val live = track.isLive()
         return interleave(all(
             on(enabled(here)) { similar(track.id) },
             on(enabled(!here)) { twin(track, !here)?.let { similar(it) }.orEmpty() },
-        ))
+        )).filter { live || !it.isLive() }
     }
 
     private fun enabled(soundcloud: Boolean) = if (soundcloud) useSoundCloud else useYouTube
