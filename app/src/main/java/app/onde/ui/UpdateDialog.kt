@@ -34,7 +34,8 @@ fun UpdateDialog() {
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 Text("Version installée : ${BuildConfig.VERSION_NAME} · ${"%.1f".format(release.size / 1048576f)} Mo")
-                if (release.notes.isNotEmpty()) Text(release.notes, Modifier.padding(top = 12.dp))
+                Text("Nouveautés", Modifier.padding(top = 16.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary)
+                Text(release.notes.ifEmpty { "Pas de résumé pour cette version." })
                 when (val s = state) {
                     is UpdateState.Downloading -> LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth().padding(top = 16.dp))
                     is UpdateState.Failed -> Text(s.message, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)

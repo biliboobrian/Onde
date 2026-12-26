@@ -28,6 +28,16 @@ jobs:
           fi
           echo "ONDE_VERSION=$version" >> "$GITHUB_ENV"
 
+      # L'app affiche ce texte dans sa fenêtre de mise à jour : pas de release sans résumé.
+      - name: Lire les nouveautés
+        if: github.ref_type == 'tag'
+        run: |
+          awk -v title="## ${ONDE_VERSION%%-*}" '$0 == title { on = 1; next } /^## / { on = 0 } on && NF' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! [ -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::Ajouter une section « ## ${ONDE_VERSION%%-*} » à CHANGELOG.md avant de poser le tag"
+            exit 1
+          fi
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -66,6 +76,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          args=(--verify-tag --generate-notes --title "Onde $ONDE_VERSION")
+          args=(--verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "Onde $ONDE_VERSION")
           if [[ "$ONDE_VERSION" == *-* ]]; then args+=(--prerelease); fi
           gh release create "$TAG" "Onde-$ONDE_VERSION.apk" "${args[@]}"

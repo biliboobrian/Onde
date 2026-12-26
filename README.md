@@ -24,6 +24,8 @@ YouTube change régulièrement. Mettre à jour la version de NewPipeExtractor da
 
 ## Publier une version
 
+Décrire les nouveautés dans `CHANGELOG.md`, sous un titre `## 1.2.3` : l'app affiche ce texte quand elle propose la mise à jour. Puis :
+
     git tag v1.2.3
     git push origin v1.2.3
 

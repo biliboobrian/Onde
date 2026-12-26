@@ -2,6 +2,7 @@ package app.onde.data
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import app.onde.BuildConfig
 import kotlinx.coroutines.CancellationException
@@ -15,11 +16,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 
+/** [notes] résume les changements de toutes les versions parues depuis celle qui est installée. */
 data class Release(val version: String, val notes: String, val url: String, val size: Long, val sha256: String?)
 
 sealed interface UpdateState {
@@ -42,11 +45,20 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
     private var job: Job? = null
     private val folder = context.cacheDir.resolve("updates")
 
-    /** Au démarrage : au plus deux fois par jour, silencieux s'il n'y a rien de nouveau. */
-    fun checkAutomatically() {
-        val now = System.currentTimeMillis()
-        if (BuildConfig.DEBUG || !settings.autoUpdate.value || now - settings.lastUpdateCheck.value < 12 * 3600_000L) return
-        check(manual = false)
+    /** Version remise à plus tard, jusqu'au prochain lancement. */
+    @Volatile private var postponed: String? = null
+    private var checkedAt = 0L
+
+    /**
+     * À chaque ouverture, silencieux s'il n'y a rien de nouveau. [launch] distingue un vrai lancement d'un simple
+     * retour dans l'app, où l'on ne vérifie qu'une fois par heure et sans reproposer une version remise à plus tard.
+     */
+    fun checkOnOpen(launch: Boolean) {
+        if (BuildConfig.DEBUG || !settings.autoUpdate.value || prompt.value) return
+        if (launch) postponed = null
+        else if (SystemClock.elapsedRealtime() - checkedAt < 3600_000L) return
+        // Déjà téléchargée : inutile de redemander à GitHub.
+        if (state.value is UpdateState.Ready) { if (launch) prompt.value = true } else check(manual = false)
     }
 
     fun check(manual: Boolean = true) {
@@ -55,12 +67,12 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
             mutable.value = UpdateState.Checking
             mutable.value = try {
                 val release = latest()
-                settings.lastUpdateCheck.value = System.currentTimeMillis()
+                checkedAt = SystemClock.elapsedRealtime()
                 if (release == null || !isNewer(release.version, BuildConfig.VERSION_NAME)) {
                     folder.deleteRecursively()
                     UpdateState.UpToDate
                 } else {
-                    if (manual || release.version != settings.skippedUpdate.value) prompt.value = true
+                    if (manual || release.version != postponed) prompt.value = true
                     UpdateState.Available(release)
                 }
             } catch (e: CancellationException) {
@@ -71,8 +83,8 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         }
     }
 
-    /** « Plus tard » : cette version ne sera plus proposée au démarrage, mais reste accessible dans les réglages. */
-    fun postpone(release: Release) { settings.skippedUpdate.value = release.version; prompt.value = false }
+    /** « Plus tard » : la version sera reproposée au prochain lancement, et reste accessible dans les réglages. */
+    fun postpone(release: Release) { postponed = release.version; prompt.value = false }
 
     fun download(release: Release) {
         if (job?.isActive == true) return
@@ -100,17 +112,18 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
     }
 
     private fun latest(): Release? {
-        val request = Request.Builder().url("https://api.github.com/repos/${BuildConfig.REPOSITORY}/releases/latest")
+        val request = Request.Builder().url("https://api.github.com/repos/${BuildConfig.REPOSITORY}/releases?per_page=50")
             .header("Accept", "application/vnd.github+json").build()
         http.newCall(request).execute().use { r ->
-            if (r.code == 404) return null // aucune release publiée
             if (!r.isSuccessful) throw IOException("GitHub a répondu ${r.code}")
-            val json = JSONObject(r.body.string())
+            val all = JSONArray(r.body.string())
+            val stable = (0 until all.length()).map(all::getJSONObject).filter { !it.getBoolean("prerelease") && !it.getBoolean("draft") }
+            val json = stable.reduceOrNull { a, b -> if (isNewer(b.version, a.version)) b else a } ?: return null
             val assets = json.getJSONArray("assets")
             val apk = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
             return Release(
-                version = json.getString("tag_name").removePrefix("v"),
-                notes = cleanNotes(json.optString("body")),
+                version = json.version,
+                notes = summary(stable.map { it.version to it.optString("body") }, BuildConfig.VERSION_NAME),
                 url = apk.getString("browser_download_url"),
                 size = apk.getLong("size"),
                 sha256 = apk.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"),
@@ -148,11 +161,21 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         return target
     }
 
-    private fun cleanNotes(body: String) = body.lines()
-        .filterNot { "Full Changelog" in it || it.startsWith("<!--") }
-        .joinToString("\n") { it.trimStart('#', ' ').replace("**", "") }.trim().take(1500)
+    private val JSONObject.version get() = getString("tag_name").removePrefix("v")
 
     companion object {
+        private fun cleanNotes(body: String) = body.lines()
+            .filterNot { "Full Changelog" in it || it.startsWith("<!--") }
+            .joinToString("\n") { it.trimStart('#', ' ').replace("**", "").replace(Regex("^[-*] "), "• ") }.trim()
+
+        /** Réunit les notes des [releases] (version et texte) plus récentes que [current], la dernière en premier. */
+        fun summary(releases: List<Pair<String, String>>, current: String): String {
+            val missed = releases.filter { isNewer(it.first, current) }
+                .sortedWith { a, b -> if (isNewer(a.first, b.first)) -1 else if (isNewer(b.first, a.first)) 1 else 0 }
+                .map { it.first to cleanNotes(it.second) }.filter { it.second.isNotEmpty() }
+            return (missed.singleOrNull()?.second ?: missed.joinToString("\n\n") { "Version ${it.first}\n${it.second}" }).take(4000)
+        }
+
         /** Compare les numéros un à un : 1.10.0 est plus récent que 1.9.2. */
         fun isNewer(candidate: String, current: String): Boolean {
             fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }

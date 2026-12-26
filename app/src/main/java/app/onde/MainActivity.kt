@@ -37,11 +37,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as OndeApp
+    /** Faux après une rotation ou un retour dans l'app. */
+    private var launching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app.player.connect()
-        app.updater.checkAutomatically()
+        launching = savedInstanceState == null
         setContent {
             CompositionLocalProvider(LocalApp provides app) {
                 val dark = isDark()
@@ -52,6 +54,12 @@ class MainActivity : ComponentActivity() {
                 App()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.updater.checkOnOpen(launching)
+        launching = false
     }
 
     override fun onDestroy() {

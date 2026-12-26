@@ -72,7 +72,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         item { Section("Mises à jour") }
         item { Updates() }
-        item { Toggle("Vérifier automatiquement", "À l'ouverture de l'app, au plus deux fois par jour", s.autoUpdate) }
+        item { Toggle("Vérifier automatiquement", "À chaque ouverture de l'app, avec le résumé des nouveautés", s.autoUpdate) }
 
         if (blocked.isNotEmpty()) {
             item { Section("Titres et artistes écartés des radios") }

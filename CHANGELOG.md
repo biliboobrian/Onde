@@ -1,0 +1,20 @@
+# Nouveautés
+
+Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
+
+## 1.0.3
+
+- Les mises à jour sont vérifiées à chaque ouverture de l'app
+- La fenêtre de mise à jour résume les nouveautés de toutes les versions que tu n'as pas encore
+
+## 1.0.2
+
+- Dans les radios et les trajets, les clips sont remplacés par leur version audio officielle quand elle existe
+
+## 1.0.1
+
+- Version de test des mises à jour, sans changement visible
+
+## 1.0.0
+
+- Première version publiée

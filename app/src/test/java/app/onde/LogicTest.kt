@@ -2,6 +2,7 @@ package app.onde
 
 import app.onde.data.Track
 import app.onde.data.Updater.Companion.isNewer
+import app.onde.data.Updater.Companion.summary
 import app.onde.data.artistKey
 import app.onde.data.artistName
 import app.onde.data.audioQuery
@@ -90,6 +91,16 @@ class LogicTest {
         assertFalse(isNewer("1.0.0", "1.0"))
         assertFalse(isNewer("1.2.0", "1.2.1"))
         assertTrue(isNewer("1.2.0", "1.2.0-beta1"))
+    }
+
+    @Test fun `résumé des versions manquées`() {
+        val releases = listOf(
+            "1.0.9" to "- Neuf", "1.0.10" to "## Titre\n- **Dix**\n", "1.0.8" to "- Huit",
+            "1.0.11" to "**Full Changelog**: https://exemple",
+        )
+        assertEquals("Version 1.0.10\nTitre\n• Dix\n\nVersion 1.0.9\n• Neuf", summary(releases, "1.0.8"))
+        assertEquals("Titre\n• Dix", summary(releases, "1.0.9"))
+        assertEquals("", summary(releases, "1.0.10"))
     }
 
     /** Référence de la norme : un sinus stéréo de 997 Hz à -23 dBFS mesure -23 LUFS. */
