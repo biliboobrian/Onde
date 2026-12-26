@@ -100,10 +100,12 @@ fun PlayerSheet(progress: Animatable<Float, AnimationVector1D>, bottomBar: Dp) {
                 val radio by app.radio.collectAsStateWithLifecycle()
                 val sheets = LocalSheets.current
                 IconButton({ animate(0f) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Réduire") }
+                IconButton({ sheets.equalizer = true }) { Icon(Icons.Rounded.Tune, "Égaliseur") }
                 Text(
                     radio ?: "En cours de lecture", Modifier.weight(1f).wrapContentWidth().basicMarquee(), maxLines = 1,
                     style = MaterialTheme.typography.titleSmall,
                 )
+                SleepButton()
                 IconButton({ sheets.open(track) }) { Icon(Icons.Rounded.MoreHoriz, "Options") }
             }
 

@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.5
+
+- Minuteur de sommeil : arrêt après une durée ou à la fin du titre, avec une baisse progressive du son
+- Égaliseur à cinq bandes, avec des réglages tout prêts dont un pour la voiture
+
 ## 1.0.4
 
 - Mix du jour : 2 h de musique d'après tes écoutes, téléchargées chaque nuit en Wi-Fi et en charge

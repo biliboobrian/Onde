@@ -10,6 +10,7 @@ Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface ins
 - « Préparer un trajet » : plusieurs heures de musique téléchargées d'un coup
 - Pages artiste, volume homogène entre les titres, titres et artistes à ne plus proposer
 - Mix du jour téléchargé la nuit, en Wi-Fi et en charge
+- Minuteur de sommeil et égaliseur à cinq bandes
 - Recherche et tri dans la bibliothèque
 - Export et import de la bibliothèque, avec une sauvegarde automatique hebdomadaire
 

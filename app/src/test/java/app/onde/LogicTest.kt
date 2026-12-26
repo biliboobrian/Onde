@@ -16,6 +16,8 @@ import app.onde.data.matches
 import app.onde.data.searchWords
 import app.onde.data.songKey
 import app.onde.data.sortedBy
+import app.onde.playback.EqPreset
+import app.onde.playback.Equalizer
 import app.onde.playback.LoudnessMeter
 import app.onde.playback.volumeFor
 import org.junit.Assert.*
@@ -122,6 +124,25 @@ class LogicTest {
         assertEquals("Version 1.0.10\nTitre\n• Dix\n\nVersion 1.0.9\n• Neuf", summary(releases, "1.0.8"))
         assertEquals("Titre\n• Dix", summary(releases, "1.0.9"))
         assertEquals("", summary(releases, "1.0.10"))
+    }
+
+    /** Niveau de sortie, en décibels, d'un sinus à pleine échelle passé dans l'égaliseur. */
+    private fun level(gains: List<Int>, hz: Int, rate: Int = 48000): Double {
+        val eq = Equalizer(rate, 2, gains)
+        val out = FloatArray(rate) { i -> val x = sin(2 * PI * hz * i / rate).toFloat(); eq.process(-x, 1); eq.process(x, 0) }
+        return 20 * Math.log10(out.drop(rate / 2).maxOf { Math.abs(it) }.toDouble())
+    }
+
+    @Test fun `égaliseur`() {
+        for (hz in listOf(60, 1000, 14000)) assertEquals(0.0, level(EqPreset.Flat.gains, hz), 0.05)
+        // La bande poussée ressort de 6 dB par rapport au reste, sans dépasser la pleine échelle.
+        val bass = listOf(6, 0, 0, 0, 0)
+        assertEquals(6.0, level(bass, 60) - level(bass, 5000), 0.3)
+        assertEquals(-6.0, level(listOf(0, 0, -6, 0, 0), 910), 0.3)
+        for (p in EqPreset.entries.map { it.gains } + listOf(List(5) { 10 })) for (hz in listOf(40, 60, 120, 230, 500, 910, 2000, 3600, 8000, 14000)) {
+            assertTrue("$p à $hz Hz", level(p, hz) < 0.1)
+            assertTrue("$p à $hz Hz", level(p, hz, 44100) < 0.1)
+        }
     }
 
     /** Référence de la norme : un sinus stéréo de 997 Hz à -23 dBFS mesure -23 LUFS. */

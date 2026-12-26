@@ -23,6 +23,7 @@ import app.onde.data.Backup
 import app.onde.data.Pref
 import app.onde.data.ThemeMode
 import app.onde.data.UpdateState
+import app.onde.playback.EqPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -34,6 +35,7 @@ private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f) else "
 fun SettingsScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val s = app.settings
+    val sheets = LocalSheets.current
     val scope = rememberCoroutineScope()
     val cache by app.cache.status.collectAsStateWithLifecycle()
     val blocked by remember { app.library.blocked() }.collectAsStateWithLifecycle(emptyList())
@@ -67,6 +69,12 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Section("Lecture") }
         item { Toggle("Enchaîner avec des titres similaires", "Quand la file d'attente se termine", s.autoplay) }
         item { Toggle("Volume homogène", "Tous les titres sonnent au même niveau ; monte un peu le son général", s.evenVolume) }
+        item {
+            val on by s.equalizer.flow.collectAsStateWithLifecycle()
+            val gains by s.eqGains.flow.collectAsStateWithLifecycle()
+            Labels("Égaliseur", if (!on) "Désactivé" else EqPreset.entries.find { it.gains == gains }?.label ?: "Personnalisé",
+                Modifier.fillMaxWidth().clickable { sheets.equalizer = true }.padding(horizontal = Gutter, vertical = 10.dp))
+        }
         item { Toggle("Haute qualité", "Environ 160 kbit/s au lieu de 70 ; s'applique aux nouveaux titres", s.highQuality) }
 
         item { Section("Apparence") }

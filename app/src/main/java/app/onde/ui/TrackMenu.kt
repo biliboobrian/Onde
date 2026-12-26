@@ -35,6 +35,8 @@ class Sheets {
     /** Ouvre la page d'un artiste, depuis n'importe où. */
     var openArtist: (String) -> Unit = {}
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
+    var sleep by mutableStateOf(false)
+    var equalizer by mutableStateOf(false)
 
     fun open(track: Track, playlistId: Long? = null) { removeFrom = playlistId; menu = track }
 }
@@ -45,6 +47,8 @@ val LocalSheets = staticCompositionLocalOf<Sheets> { error("Sheets absent") }
 fun SheetHost(sheets: Sheets) {
     sheets.menu?.let { TrackMenu(it, sheets) }
     sheets.addToPlaylist?.let { AddToPlaylist(it) { sheets.addToPlaylist = null } }
+    if (sheets.sleep) SleepSheet { sheets.sleep = false }
+    if (sheets.equalizer) EqualizerSheet { sheets.equalizer = false }
 }
 
 @Composable

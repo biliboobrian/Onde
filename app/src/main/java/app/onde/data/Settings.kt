@@ -3,6 +3,8 @@ package app.onde.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import app.onde.playback.EQ_BANDS
+import app.onde.playback.EqPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,6 +31,10 @@ class Settings(context: Context) {
     val keepLikedOffline = bool("keepLikedOffline", false)
     val autoplay = bool("autoplay", true)
     val evenVolume = bool("evenVolume", true)
+    val equalizer = bool("equalizer", false)
+    /** Gain de chaque bande, en décibels. */
+    val eqGains = Pref<List<Int>>(prefs, { putString("eqGains", it.joinToString(",")) },
+        prefs.getString("eqGains", "")!!.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == EQ_BANDS.size } ?: EqPreset.Flat.gains)
     val highQuality = bool("highQuality", true)
     val amoled = bool("amoled", false)
     val coverColors = bool("coverColors", true)

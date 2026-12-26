@@ -1,7 +1,9 @@
 package app.onde.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,7 +13,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -33,8 +38,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Arrêt programmé de la lecture ; [At.time] est comparé à l'horloge depuis le démarrage du téléphone. */
+sealed interface Sleep {
+    data class At(val time: Long) : Sleep
+    data object EndOfTrack : Sleep
+}
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -50,10 +62,21 @@ class PlaybackService : MediaSessionService() {
     private var exhaustedSeed: String? = null
     private var failures = 0
     private var waitingForNetwork = false
+    private val equalizer = EqualizerProcessor()
+
+    /** Volume du titre (« Volume homogène ») et fondu du minuteur, combinés. */
+    private var level = 1f
+        set(v) { field = v; player.volume = v * fade }
+    private var fade = 1f
+        set(v) { field = v; player.volume = level * v }
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(equalizer)).build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.cache.dataSourceFactory))
             // Tampon de 15 min : le titre en cours est chargé en entier dès que possible.
             .setLoadControl(
@@ -94,6 +117,8 @@ class PlaybackService : MediaSessionService() {
                 prefetch()
             }
         }
+        scope.launch { combine(app.settings.equalizer.flow, app.settings.eqGains.flow) { on, gains -> gains.takeIf { on } }.collect { equalizer.gains = it } }
+        scope.launch { app.sleep.collectLatest(::followSleep) }
         // Mémorise la position pour reprendre au même endroit.
         scope.launch { while (true) { delay(15_000); if (player.isPlaying) saveQueue() } }
     }
@@ -122,9 +147,27 @@ class PlaybackService : MediaSessionService() {
             if (isPlaying) { failures = 0; waitingForNetwork = false } else saveQueue()
         }
 
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady) { extendQueue(); prefetch() } }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) { extendQueue(); prefetch() }
+            else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.sleep.value = null
+        }
 
         override fun onPlayerError(error: PlaybackException) = recover(error)
+    }
+
+    private suspend fun followSleep(sleep: Sleep?) {
+        fade = 1f
+        player.pauseAtEndOfMediaItems = sleep == Sleep.EndOfTrack
+        if (sleep !is Sleep.At) return
+        fun left() = sleep.time - SystemClock.elapsedRealtime()
+        // Par petits pas : l'attente est suspendue quand le téléphone dort, lecture en pause.
+        while (left() > FADE_MS) delay(minOf(left() - FADE_MS, 30_000))
+        // Largement dépassé : la lecture était en pause et vient d'être reprise, il ne faut pas la couper.
+        if (left() > -60_000 && player.isPlaying) {
+            while (left() > 0 && player.isPlaying) { fade = (left().toFloat() / FADE_MS).coerceIn(0f, 1f); delay(100) }
+            player.pause()
+        }
+        app.sleep.value = null
     }
 
     /** Attend que le titre courant ait réellement été joué [ms] millisecondes. */
@@ -259,15 +302,15 @@ class PlaybackService : MediaSessionService() {
         val id = player.currentMediaItem?.mediaId ?: return
         volumeJob = scope.launch {
             app.settings.evenVolume.flow.collectLatest { on ->
-                if (!on) { player.volume = 1f; return@collectLatest }
+                if (!on) { level = 1f; return@collectLatest }
                 val known = app.library.loudness(id)
-                player.volume = volumeFor(known)
+                level = volumeFor(known)
                 if (known != null) return@collectLatest
                 // Titre pas encore mesuré : on attend qu'il soit en cache, puis on ajuste en douceur.
                 app.cache.status.first { id in it.complete }
                 val target = volumeFor(loudnessOf(id))
-                val start = player.volume
-                for (step in 1..20) { player.volume = start + (target - start) * step / 20; delay(100) }
+                val start = level
+                for (step in 1..20) { level = start + (target - start) * step / 20; delay(100) }
             }
         }
     }
@@ -317,6 +360,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         saveQueue()
+        app.sleep.value = null
         scope.cancel()
         session?.release()
         session = null
@@ -324,5 +368,5 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object { const val BUFFER_MS = 15 * 60 * 1000 }
+    private companion object { const val BUFFER_MS = 15 * 60 * 1000; const val FADE_MS = 15_000L }
 }

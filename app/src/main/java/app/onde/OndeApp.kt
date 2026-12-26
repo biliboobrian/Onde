@@ -18,6 +18,7 @@ import app.onde.playback.DownloadWorker
 import app.onde.playback.Loudness
 import app.onde.playback.NetworkMonitor
 import app.onde.playback.PlayerConnection
+import app.onde.playback.Sleep
 import app.onde.playback.Trips
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -60,6 +61,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
 
     /** Nom de la radio en cours, ou null si la file est une simple liste. */
     val radio = MutableStateFlow<String?>(null)
+    /** Minuteur de sommeil, appliqué par le service de lecture. */
+    val sleep = MutableStateFlow<Sleep?>(null)
     /** Texte de départ de la fenêtre d'import, ou null si elle est fermée. */
     val importRequest = MutableStateFlow<String?>(null)
     /** Messages brefs à afficher à l'utilisateur. */
