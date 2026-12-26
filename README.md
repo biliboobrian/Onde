@@ -12,6 +12,7 @@ Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface ins
 - Mix du jour téléchargé la nuit, en Wi-Fi et en charge
 - Minuteur de sommeil et égaliseur à cinq bandes
 - Recherche et tri dans la bibliothèque
+- En voiture : bibliothèque et recherche sur l'écran de l'autoradio (Android Auto, ou Bluetooth si le téléphone le permet)
 - Export et import de la bibliothèque, avec une sauvegarde automatique hebdomadaire
 
 ## Compiler

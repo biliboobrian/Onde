@@ -19,13 +19,18 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.SessionError
 import app.onde.MainActivity
 import app.onde.OndeApp
 import app.onde.data.FormatGoneException
 import app.onde.data.RateLimitedException
 import app.onde.data.Settings
 import app.onde.data.key
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -49,11 +54,12 @@ sealed interface Sleep {
 }
 
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val app get() = application as OndeApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val car by lazy { CarLibrary(app) }
 
     private var extendJob: Job? = null
     private var prefetchJob: Job? = null
@@ -94,8 +100,7 @@ class PlaybackService : MediaSessionService() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, player)
-            .setCallback(SessionCallback())
+        session = MediaLibrarySession.Builder(this, player, SessionCallback())
             .setBitmapLoader(CoverLoader(app, scope))
             .setSessionActivity(open)
             .build()
@@ -335,12 +340,68 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private inner class SessionCallback : MediaSession.Callback {
+    private inner class SessionCallback : MediaLibrarySession.Callback {
         // L'URI n'est pas transmise par le contrôleur : on la reconstruit depuis l'identifiant.
         override fun onAddMediaItems(
             session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>
-        ): ListenableFuture<List<MediaItem>> =
-            Futures.immediateFuture(items.map { it.buildUpon().setUri(trackUri(it.mediaId)).build() })
+        ): ListenableFuture<List<MediaItem>> {
+            if (items.none { '|' in it.mediaId })
+                return Futures.immediateFuture(items.map { it.buildUpon().setUri(trackUri(it.mediaId)).build() })
+            // Titres ajoutés à la file depuis l'écran de la voiture.
+            return future { app.library.tracks(items.map { it.mediaId.substringAfter('|') }).map { it.toMediaItem() } }
+        }
+
+        /** Titre choisi sur l'écran de la voiture, ou demandé à la voix. */
+        override fun onSetMediaItems(
+            session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>, startIndex: Int, startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val item = items.singleOrNull()
+            val query = item?.requestMetadata?.searchQuery
+            if (item == null || (query == null && '|' !in item.mediaId))
+                return super.onSetMediaItems(session, controller, items, startIndex, startPositionMs)
+            return future {
+                // « Mets de la musique », sans rien préciser : on reprend la file.
+                if (query != null && query.isBlank()) return@future savedItems(app.settings.queue)
+                val found = (if (query != null) car.voice(query) else car.select(item.mediaId))
+                    ?: throw NoSuchElementException("Aucun titre trouvé")
+                app.radio.value = found.radio
+                MediaSession.MediaItemsWithStartPosition(
+                    found.tracks.map { it.toMediaItem(fromRadio = found.radio != null) }, found.index, C.TIME_UNSET
+                )
+            }
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(LibraryResult.ofItem(car.root, params))
+
+        override fun onGetItem(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> = library {
+            car.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = library {
+            car.children(parentId)?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) }
+                ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            scope.launch {
+                val count = try { car.search(query).size } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
+                session.notifySearchResultChanged(browser, query, count, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid(params))
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            library { LibraryResult.ofItemList(car.search(query).page(page, pageSize), params) }
 
         /** Bouton lecture de la voiture ou du casque alors que l'app est fermée. */
         override fun onPlaybackResumption(
@@ -355,6 +416,24 @@ class PlaybackService : MediaSessionService() {
             return future
         }
     }
+
+    private fun <T : Any> future(block: suspend () -> T): ListenableFuture<T> {
+        val future = SettableFuture.create<T>()
+        scope.launch {
+            try { future.set(block()) }
+            catch (e: CancellationException) { future.cancel(false); throw e }
+            catch (e: Exception) { future.setException(e) }
+        }
+        return future
+    }
+
+    /** Comme [future], mais une panne (réseau, le plus souvent) devient une réponse d'erreur pour la voiture. */
+    private fun <T : Any> library(block: suspend () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> = future {
+        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { LibraryResult.ofError(SessionError.ERROR_IO) }
+    }
+
+    private fun List<MediaItem>.page(page: Int, size: Int) =
+        drop((page.toLong() * size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).take(size)
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 

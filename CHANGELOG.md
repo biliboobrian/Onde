@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.6
+
+- En voiture : favoris, écoutes récentes et playlists accessibles depuis l'écran de l'autoradio, avec Android Auto ou en Bluetooth quand le téléphone le permet
+- Recherche de titres depuis Android Auto, et à la voix (« mets … sur Onde »)
+
 ## 1.0.5
 
 - Minuteur de sommeil : arrêt après une durée ou à la fin du titre, avec une baisse progressive du son
