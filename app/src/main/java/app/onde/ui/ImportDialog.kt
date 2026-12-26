@@ -80,7 +80,7 @@ fun ImportDialog(onImported: (Long) -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     link, { link = it; error = null }, Modifier.fillMaxWidth(), enabled = !busy,
-                    label = { Text("Lien Deezer, Spotify ou YouTube") }, singleLine = true, isError = error != null,
+                    label = { Text("Lien Deezer, Spotify, YouTube ou SoundCloud") }, singleLine = true, isError = error != null,
                 )
                 error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
                 Text(

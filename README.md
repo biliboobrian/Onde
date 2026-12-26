@@ -1,8 +1,9 @@
 # Onde
 
-Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface inspirée d'[Echo](https://github.com/brahmkshatriya/echo). La recherche et les flux audio passent par [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface inspirée d'[Echo](https://github.com/brahmkshatriya/echo). La recherche et les flux audio viennent de YouTube et de SoundCloud, par [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
 
 - Recherche de titres, vidéos, albums et playlists
+- YouTube et SoundCloud réunis : recherche, radios, playlists, cache et hors-ligne (hors titres SoundCloud réservés aux abonnés), chaque fournisseur pouvant être désactivé
 - Radios de titres similaires, à partir d'un titre ou d'une recherche, où les clips laissent place à leur version audio officielle
 - Playlists : création, réorganisation, import d'albums, mode hors-ligne
 - Import de playlists Deezer, Spotify et YouTube par leur lien, ou d'un fichier CSV

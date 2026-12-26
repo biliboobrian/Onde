@@ -10,17 +10,21 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import app.onde.OndeApp
 import app.onde.data.USER_AGENT
+import app.onde.data.isSoundCloud
 import okhttp3.Request
 import okhttp3.Response
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
 
 /**
  * Lit l'URI stable `onde://track/<id>` : l'URL réelle, qui expire, n'est demandée qu'au moment d'un accès réseau.
  * Un titre entièrement en cache se lit donc sans aucune requête.
  *
- * YouTube bride les longs téléchargements, d'où la lecture par morceaux.
+ * YouTube bride les longs téléchargements, d'où la lecture par morceaux. SoundCloud découpe lui-même
+ * chaque titre en segments, lus ici l'un après l'autre comme un seul fichier.
  */
 @OptIn(UnstableApi::class)
 class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
@@ -62,6 +66,7 @@ class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
     private fun openChunk() {
         closeResponse()
         val id = spec!!.uri.lastPathSegment!!
+        if (isSoundCloud(id)) return openSegment(id)
         repeat(2) { attempt ->
             val source = try {
                 app.youtube.audio(id, app.cache.itagOf(id), app.settings.highQuality.value)
@@ -89,6 +94,66 @@ class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
         }
     }
 
+    /** Ouvre le segment SoundCloud qui contient [position], ou l'en-tête du fichier. */
+    private fun openSegment(id: String) {
+        repeat(2) { attempt ->
+            val audio = try {
+                app.soundcloud.audio(id, app.cache.itagOf(id), app.settings.highQuality.value)
+            } catch (e: ExtractionException) {
+                throw IOException(e.message, e)
+            }
+            total = audio.total
+            if (position >= total) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+            app.cache.setItag(id, audio.quality)
+            val header = audio.header
+            if (position < header.size) {
+                stream = ByteArrayInputStream(header, position.toInt(), header.size - position.toInt())
+                return
+            }
+            var index = 0
+            var start = header.size.toLong()
+            while (position >= start + audio.sizes[index]) start += audio.sizes[index++]
+            val offset = position - start
+            // Le début d'un segment est toujours relu en entier, pour y neutraliser son index (voir hideIndex).
+            val from = if (offset < SEGMENT_START) 0 else offset
+            val r = app.http.newCall(
+                Request.Builder().url(audio.urls[index]).header("User-Agent", USER_AGENT).header("Range", "bytes=$from-").build()
+            ).execute()
+            if (r.code == 206 || (r.code == 200 && from == 0L)) {
+                response = r
+                val body = r.body.byteStream()
+                stream = if (from > 0) body else {
+                    val first = ByteArray(SEGMENT_START)
+                    var read = 0
+                    while (read < first.size) { val n = body.read(first, read, first.size - read); if (n == -1) break; read += n }
+                    hideIndex(first, read)
+                    SequenceInputStream(ByteArrayInputStream(first, offset.toInt(), read - offset.toInt()), body)
+                }
+                return
+            }
+            r.close()
+            // Adresses expirées : on en redemande.
+            app.soundcloud.forgetAudio(id)
+            if (attempt == 1) throw IOException("SoundCloud a répondu ${r.code}")
+        }
+    }
+
+    /**
+     * Chaque segment porte un index « sidx » qui ne décrit que lui. Le lecteur le prendrait pour celui du
+     * fichier entier : on le change en boîte « free », ignorée, et seul compte l'index placé dans l'en-tête.
+     */
+    private fun hideIndex(bytes: ByteArray, length: Int) {
+        var i = 0
+        while (i + 8 <= length) {
+            val type = String(bytes, i + 4, 4, Charsets.ISO_8859_1)
+            if (type == "sidx") { "free".toByteArray().copyInto(bytes, i + 4); return }
+            val size = ((bytes[i].toInt() and 255) shl 24) or ((bytes[i + 1].toInt() and 255) shl 16) or
+                ((bytes[i + 2].toInt() and 255) shl 8) or (bytes[i + 3].toInt() and 255)
+            if (type == "moof" || size < 8) return
+            i += size
+        }
+    }
+
     override fun getUri(): Uri? = spec?.uri
 
     private fun closeResponse() { response?.close(); response = null; stream = null }
@@ -99,5 +164,5 @@ class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
         if (opened) { opened = false; transferEnded() }
     }
 
-    private companion object { const val CHUNK = 1024L * 1024 }
+    private companion object { const val CHUNK = 1024L * 1024; const val SEGMENT_START = 64 }
 }

@@ -3,6 +3,7 @@ package app.onde
 import android.app.Application
 import androidx.room.Room
 import app.onde.data.AutoBackup
+import app.onde.data.Catalog
 import app.onde.data.Db
 import app.onde.data.Imports
 import app.onde.data.LibraryDao
@@ -10,6 +11,7 @@ import app.onde.data.MIGRATION_1_2
 import app.onde.data.MIGRATION_2_3
 import app.onde.data.Radios
 import app.onde.data.Settings
+import app.onde.data.SoundCloud
 import app.onde.data.Updater
 import app.onde.data.YouTube
 import app.onde.playback.AudioCache
@@ -50,8 +52,10 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     lateinit var library: LibraryDao private set
     lateinit var network: NetworkMonitor private set
     val youtube by lazy { YouTube(http) }
-    val imports by lazy { Imports(http, youtube) }
-    val radios by lazy { Radios(youtube, library) }
+    val soundcloud by lazy { SoundCloud(http) }
+    val imports by lazy { Imports(http, youtube, soundcloud) }
+    val catalog by lazy { Catalog(youtube, soundcloud, settings) }
+    val radios by lazy { Radios(catalog, library) }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }

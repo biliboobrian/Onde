@@ -36,7 +36,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching { setForeground(info(app.library.wantedCount())) }
             val song = SongRef(wanted.title, wanted.artist, wanted.duration)
             val match: Track? = try {
-                song.matchIn(app.youtube.search(song.searchText(), SearchFilter.Songs).tracks)
+                song.matchIn(app.catalog.search(song.searchText(), SearchFilter.Songs).tracks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package app.onde.ui
 
+import app.onde.data.sourceName
 import app.onde.data.TrackSort
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
@@ -118,7 +119,7 @@ fun ShelfHeader(title: String, subtitle: String? = null, onShuffle: (() -> Unit)
     }
 }
 
-/** Ligne d'un titre : pochette 64 dp, titre, artiste, état du cache. */
+/** Ligne d'un titre : pochette 64 dp, titre, artiste, durée, fournisseur, état du cache. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
@@ -166,7 +167,7 @@ fun TrackRow(
                     Icon(state.first, state.second, Modifier.size(16.dp).padding(end = 2.dp), MaterialTheme.colorScheme.primary)
                 val length = if (track.duration > 0) " · ${formatTime(track.duration * 1000L)}" else ""
                 Text(
-                    track.artist + length, Modifier.alpha(0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    track.artist + length + " · " + sourceName(track.id), Modifier.alpha(0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

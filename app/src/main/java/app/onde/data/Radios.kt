@@ -8,25 +8,31 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
 
 /** Compose les radios en écartant les doublons et ce que l'utilisateur ne veut plus entendre. */
-class Radios(private val youtube: YouTube, private val library: LibraryDao) {
+class Radios(private val catalog: Catalog, private val library: LibraryDao) {
 
-    /** Titres similaires à [id], sans les morceaux dont la clé est dans [known]. */
-    suspend fun similar(id: String, known: Set<String> = emptySet()): List<Track> {
+    /** Titres similaires à [track], sans les morceaux dont la clé est dans [known]. */
+    suspend fun similar(track: Track, known: Set<String> = emptySet()): List<Track> {
         val blocked = library.blockedKeys().toSet()
-        return youtube.radio(id).filter { !it.isBlocked(blocked) && it.key !in known }.distinctBy { it.key }
+        return catalog.radio(track).filter { !it.isBlocked(blocked) && it.id != track.id && it.key !in known }.distinctBy { it.key }
     }
 
     /** Radio d'une recherche, d'après ses meilleurs résultats. */
     suspend fun forQuery(query: String): List<Track> {
-        val found = youtube.search(query, SearchFilter.Songs).tracks
+        val found = catalog.search(query, SearchFilter.Songs).tracks
         return blend(found.filter { it.isSong() }.ifEmpty { found }.distinctBy { it.key }.take(3))
     }
 
     /** Radio d'un style : trois morceaux tirés au hasard parmi [queries], pour varier à chaque lancement. */
     suspend fun forStyle(queries: List<String>): List<Track> = coroutineScope {
         val blocked = library.blockedKeys().toSet()
-        val seeds = queries.shuffled().take(3).map { q ->
-            async { attempt { youtube.search(q, SearchFilter.Songs).tracks.firstOrNull { it.isSong() } } }
+        val seeds = queries.shuffled().take(3).mapIndexed { i, q ->
+            async {
+                attempt {
+                    val songs = catalog.search(q, SearchFilter.Songs).tracks.filter { it.isSong() }
+                    // Un morceau sur deux vient de SoundCloud, quand il y en a.
+                    songs.firstOrNull { isSoundCloud(it.id) == (i % 2 == 1) } ?: songs.firstOrNull()
+                }
+            }
         }.awaitAll()
         // Un échec isolé est sans conséquence ; si tout échoue, on remonte l'erreur.
         if (seeds.all { it.isFailure }) seeds.first().getOrThrow()
@@ -35,7 +41,7 @@ class Radios(private val youtube: YouTube, private val library: LibraryDao) {
 
     /** Entrelace les mix de plusieurs titres, sans les morceaux dont la clé est dans [avoid]. */
     suspend fun blend(seeds: List<Track>, avoid: Set<String> = emptySet()): List<Track> = coroutineScope {
-        val mixes = seeds.map { seed -> async { listOf(seed) + attempt { similar(seed.id, avoid) }.getOrDefault(emptyList()) } }.awaitAll()
+        val mixes = seeds.map { seed -> async { listOf(seed) + attempt { similar(seed, avoid) }.getOrDefault(emptyList()) } }.awaitAll()
         val longest = mixes.maxOfOrNull { it.size } ?: 0
         (0 until longest).flatMap { i -> mixes.mapNotNull { it.getOrNull(i) } }.distinctBy { it.key }
     }
@@ -45,7 +51,7 @@ class Radios(private val youtube: YouTube, private val library: LibraryDao) {
         val result = start.toMutableList()
         var fruitless = 0
         while (result.isNotEmpty() && result.sumOf { it.duration } < seconds && fruitless < 4) {
-            val more = attempt { similar(result.random().id, result.mapTo(HashSet(avoid)) { it.key }) }.getOrDefault(emptyList())
+            val more = attempt { similar(result.random(), result.mapTo(HashSet(avoid)) { it.key }) }.getOrDefault(emptyList())
             if (more.isEmpty()) fruitless++ else { fruitless = 0; result += more }
             delay(700) // ménage YouTube, qui bloque les rafales de requêtes
         }
@@ -59,11 +65,11 @@ class Radios(private val youtube: YouTube, private val library: LibraryDao) {
 
     /** Version audio officielle de [track] si c'est un clip et qu'elle existe, sinon [track]. Une recherche au plus. */
     suspend fun audioVersion(track: Track): Track {
-        if (!track.looksLikeClip()) return track
+        if (isSoundCloud(track.id) || !track.looksLikeClip()) return track
         audioVersions[track.id]?.let { return it }
         if (System.currentTimeMillis() < pausedUntil) return track
         delay(1_000) // ménage YouTube, qui bloque les rafales de requêtes
-        return attempt { track.audioVersionIn(youtube.search(track.audioQuery(), SearchFilter.Songs).tracks) ?: track }
+        return attempt { track.audioVersionIn(catalog.youtubeSongs(track.audioQuery())) ?: track }
             .onSuccess { audioVersions[track.id] = it; audioVersions[it.id] = it }
             // Ce n'est qu'un confort : en cas d'échec on garde le clip et on n'insiste pas.
             .onFailure { pausedUntil = System.currentTimeMillis() + if (it is RateLimitedException) 15 * 60_000 else 60_000 }

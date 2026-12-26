@@ -36,6 +36,9 @@ class Settings(context: Context) {
     val eqGains = Pref<List<Int>>(prefs, { putString("eqGains", it.joinToString(",")) },
         prefs.getString("eqGains", "")!!.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == EQ_BANDS.size } ?: EqPreset.Flat.gains)
     val highQuality = bool("highQuality", true)
+    /** Fournisseurs interrogés par les recherches et les radios ; au moins un reste actif. */
+    val youtube = bool("youtube", true)
+    val soundcloud = bool("soundcloud", true)
     val amoled = bool("amoled", false)
     val coverColors = bool("coverColors", true)
     val autoUpdate = bool("autoUpdate", true)

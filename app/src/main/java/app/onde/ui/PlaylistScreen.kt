@@ -133,7 +133,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
     )
 }
 
-/** Album ou playlist YouTube, enregistrable dans la bibliothèque. */
+/** Album ou playlist YouTube ou SoundCloud, enregistrable dans la bibliothèque. */
 @Composable
 fun RemotePlaylistScreen(url: String, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val app = LocalApp.current
@@ -142,7 +142,7 @@ fun RemotePlaylistScreen(url: String, onBack: () -> Unit, onSaved: (Long) -> Uni
     var attempt by remember { mutableIntStateOf(0) }
     val state by produceState<Load<Pair<RemotePlaylist, List<Track>>>>(Load.Pending, url, attempt) {
         value = Load.Pending
-        value = try { Load.Done(app.youtube.playlist(url)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(errorText(e)) }
+        value = try { Load.Done(app.catalog.playlist(url)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(errorText(e)) }
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {

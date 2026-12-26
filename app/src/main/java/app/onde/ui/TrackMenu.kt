@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.Track
-import app.onde.data.YouTube
+import app.onde.data.trackUrl
 import kotlinx.coroutines.launch
 
 /** Feuilles modales accessibles depuis tous les écrans. */
@@ -102,7 +102,7 @@ private fun TrackMenu(track: Track, sheets: Sheets) {
             if (track.artist.isNotEmpty())
                 MenuItem(Icons.Rounded.PersonOff, "Ne plus proposer ${track.artist}") { app.player.block(track, wholeArtist = true); close() }
             MenuItem(Icons.Rounded.Share, "Partager") {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, YouTube.watchUrl(track.id))
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, trackUrl(track.id))
                 context.startActivity(Intent.createChooser(send, null))
                 close()
             }

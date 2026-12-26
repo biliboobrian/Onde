@@ -37,7 +37,7 @@ class CarLibrary(private val app: OndeApp) {
 
     /** Recherche tapée sur l'écran de la voiture. Le résultat est gardé pour la page de résultats qui suit. */
     suspend fun search(query: String): List<MediaItem> {
-        val tracks = searches[query] ?: app.youtube.search(query, SearchFilter.Songs).tracks.also {
+        val tracks = searches[query] ?: app.catalog.search(query, SearchFilter.Songs).tracks.also {
             app.library.remember(it)
             if (searches.size > 20) searches.clear()
             searches[query] = it
@@ -56,7 +56,7 @@ class CarLibrary(private val app: OndeApp) {
 
     /** Demande vocale (« mets … sur Onde ») : le meilleur résultat, suivi de titres similaires. */
     suspend fun voice(query: String): Selection? {
-        val found = app.youtube.search(query, SearchFilter.Songs).tracks
+        val found = app.catalog.search(query, SearchFilter.Songs).tracks
         val track = found.firstOrNull { it.isSong() } ?: found.firstOrNull() ?: return null
         app.library.remember(listOf(track))
         return radio(track)

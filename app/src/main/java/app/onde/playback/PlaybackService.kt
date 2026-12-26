@@ -238,7 +238,7 @@ class PlaybackService : MediaLibraryService() {
         extendJob = scope.launch {
             try {
                 val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toTrack().key }.toSet()
-                val fresh = app.radios.similar(seed, known)
+                val fresh = app.radios.similar(last.toTrack(), known)
                 if (fresh.isEmpty()) { exhaustedSeed = seed; return@launch }
                 app.library.remember(fresh)
                 // La file a pu être remplacée pendant la requête.

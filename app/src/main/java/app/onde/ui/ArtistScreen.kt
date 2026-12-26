@@ -40,7 +40,7 @@ fun ArtistScreen(name: String, onBack: () -> Unit, onArtist: (String) -> Unit, o
     var attempt by remember { mutableIntStateOf(0) }
     val state by produceState<Load<Artist>>(Load.Pending, name, attempt) {
         value = Load.Pending
-        value = try { Load.Done(app.youtube.artist(name)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(errorText(e)) }
+        value = try { Load.Done(app.catalog.artist(name)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(errorText(e)) }
     }
     val blocked by remember { app.library.blocked() }.collectAsStateWithLifecycle(emptyList())
     val key = blockedArtistKey(name)

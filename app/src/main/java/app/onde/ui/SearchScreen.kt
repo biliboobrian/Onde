@@ -30,9 +30,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.onde.OndeApp
+import app.onde.data.Catalog
 import app.onde.data.SearchFilter
 import app.onde.data.SearchResults
 import app.onde.data.errorText
+import app.onde.data.sourceName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -59,7 +61,7 @@ class SearchModel : ViewModel() {
         if (value.isBlank()) { suggestions = emptyList(); return }
         suggestJob = viewModelScope.launch {
             delay(250)
-            suggestions = try { app.youtube.suggestions(value) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            suggestions = try { app.catalog.suggestions(value) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
         }
     }
 
@@ -79,7 +81,7 @@ class SearchModel : ViewModel() {
         searchJob?.cancel()
         results[f] = Load.Pending
         searchJob = viewModelScope.launch {
-            results[f] = try { Load.Done(app.youtube.search(query, f)) }
+            results[f] = try { Load.Done(app.catalog.search(query, f)) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Load.Failed(errorText(e)) }
         }
@@ -98,6 +100,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     LaunchedEffect(touches) { touches.interactions.collect { if (it is PressInteraction.Release) editing = true } }
     val recent by app.settings.searches.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
+    val youtube by app.settings.youtube.flow.collectAsStateWithLifecycle()
     val stopEditing = { editing = false; keyboard?.hide(); focus.clearFocus() }
     val submit = { q: String -> if (q.isNotBlank()) { stopEditing(); model.submit(app, q) } }
     BackHandler(editing) { stopEditing() }
@@ -142,7 +145,9 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
             return@Column
         }
 
-        PillTabs(SearchFilter.entries, model.filter, { it.label }) { model.select(app, it) }
+        val filters = Catalog.filters(youtube)
+        LaunchedEffect(filters) { if (model.filter !in filters) model.select(app, SearchFilter.Songs) }
+        PillTabs(filters, model.filter, { it.label }) { model.select(app, it) }
         Spacer(Modifier.height(8.dp))
         LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
             item {
@@ -181,7 +186,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
                             StackedCover(p.cover, 64.dp)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(p.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (p.author.isNotEmpty()) Text(p.author, Modifier.alpha(0.66f), maxLines = 1)
+                                Text(listOf(p.author, sourceName(p.url)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.alpha(0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

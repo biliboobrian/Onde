@@ -44,6 +44,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item { ScreenTitle("Réglages", onBack) }
 
+        item { Section("Fournisseurs") }
+        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud) }
+        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube) }
+
         item { Section("Cache et trajets sans réseau") }
         item {
             Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
@@ -191,6 +195,20 @@ private fun Labels(title: String, subtitle: String?, modifier: Modifier) = Colum
 private fun Toggle(title: String, subtitle: String, pref: Pref<Boolean>) {
     val on by pref.flow.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().clickable { pref.value = !on }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Labels(title, subtitle, Modifier.weight(1f).padding(end = 16.dp))
+        Switch(on, null)
+    }
+}
+
+/** Fournisseur de musique. Le dernier actif ne peut pas être désactivé. */
+@Composable
+private fun Provider(title: String, subtitle: String, pref: Pref<Boolean>, other: Pref<Boolean>) {
+    val app = LocalApp.current
+    val on by pref.flow.collectAsStateWithLifecycle()
+    val toggle: () -> Unit = {
+        if (on && !other.value) app.messages.tryEmit("Il faut garder au moins un fournisseur") else pref.value = !on
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Labels(title, subtitle, Modifier.weight(1f).padding(end = 16.dp))
         Switch(on, null)
     }

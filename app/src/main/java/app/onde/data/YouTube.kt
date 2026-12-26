@@ -1,9 +1,6 @@
 package app.onde.data
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -15,6 +12,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+import org.schabi.newpipe.extractor.exceptions.SoundCloudGoPlusContentException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -56,7 +54,23 @@ fun errorText(e: Throwable): String {
     val causes = generateSequence(e) { it.cause }
     return if (causes.any { it is RateLimitedException || it is SignInConfirmNotBotException })
         "YouTube limite temporairement ta connexion : attends un peu ou change de réseau"
-    else "Impossible de joindre YouTube : vérifie ta connexion"
+    else if (causes.any { it is SoundCloudGoPlusContentException }) "Ce titre est réservé aux abonnés SoundCloud"
+    else "Impossible de joindre le service : vérifie ta connexion"
+}
+
+private var extractorReady = false
+
+/** Prépare NewPipeExtractor, commun à YouTube et à SoundCloud. */
+@Synchronized
+fun initExtractor(http: OkHttpClient) {
+    if (extractorReady) return
+    val locale = Locale.getDefault()
+    NewPipe.init(
+        HttpDownloader(http),
+        Localization(locale.language, locale.country.ifEmpty { "FR" }),
+        ContentCountry(locale.country.ifEmpty { "FR" }),
+    )
+    extractorReady = true
 }
 
 /** Tout ce qui parle à YouTube passe par ici. */
@@ -64,14 +78,7 @@ class YouTube(private val http: OkHttpClient) {
     private val service = ServiceList.YouTube
     private val sources = ConcurrentHashMap<String, AudioSource>()
 
-    init {
-        val locale = Locale.getDefault()
-        NewPipe.init(
-            HttpDownloader(http),
-            Localization(locale.language, locale.country.ifEmpty { "FR" }),
-            ContentCountry(locale.country.ifEmpty { "FR" }),
-        )
-    }
+    init { initExtractor(http) }
 
     suspend fun search(query: String, filter: SearchFilter): SearchResults = io {
         val info = SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(query, listOf(filter.key), ""))
@@ -113,29 +120,10 @@ class YouTube(private val http: OkHttpClient) {
         StreamInfo.getInfo(service, watchUrl(id)).relatedItems.toTracks().filter { it.id != id && it.isSong() }
     }
 
-    /** Page d'un artiste, à partir de son nom : YouTube ne donne pas toujours d'identifiant fiable. */
-    suspend fun artist(channel: String): Artist = coroutineScope {
-        val name = artistName(channel)
-        val who = artistKey(name)
-        fun mine(author: String) = author.isNotEmpty() && who in artistKey(author)
-        val songs = async { search(name, SearchFilter.Songs).tracks.filter { mine(it.artist) }.distinctBy { it.key } }
-        // Le reste est secondaire : une erreur ne doit pas empêcher d'afficher les titres.
-        val albums = async { optional { search(name, SearchFilter.Albums).playlists.filter { mine(it.author) } }.orEmpty() }
-        val picture = async {
-            optional {
-                io { SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(name, listOf("music_artists"), "")) }
-                    .relatedItems.firstOrNull { artistKey(it.name) == who }?.thumbnails?.best()
-            }
-        }
-        val related = async {
-            val top = songs.await().firstOrNull() ?: return@async emptyList()
-            optional { radio(top.id) }.orEmpty().distinctBy { artistKey(it.artist) }.filter { !mine(it.artist) }.take(12)
-        }
-        Artist(name, picture.await() ?: songs.await().firstOrNull()?.cover.orEmpty(), songs.await(), albums.await(), related.await())
-    }
-
-    private suspend fun <T> optional(block: suspend () -> T): T? =
-        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    /** Photo de l'artiste [name], s'il a une fiche. */
+    suspend fun picture(name: String): String? =
+        io { SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(name, listOf("music_artists"), "")) }
+            .relatedItems.firstOrNull { artistKey(it.name) == artistKey(name) }?.thumbnails?.best()
 
     /** URL du flux audio (bloquant). [itag] impose le format déjà entamé dans le cache. */
     fun audio(id: String, itag: Int?, highQuality: Boolean): AudioSource {
@@ -182,7 +170,7 @@ private fun List<InfoItem>.toTracks(): List<Track> = filterIsInstance<StreamInfo
     )
 }.distinctBy { it.id }
 
-private fun List<Image>.best(): String {
+fun List<Image>.best(): String {
     val url = maxByOrNull { it.width }?.url ?: return ""
     return when {
         // Les pochettes de YouTube Music sont servies à la taille demandée dans l'URL.

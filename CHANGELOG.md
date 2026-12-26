@@ -2,6 +2,12 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.7
+
+- SoundCloud rejoint YouTube : la recherche, les suggestions, les radios et les pages artiste puisent dans les deux, et chaque titre indique sa source
+- Les titres SoundCloud se préchargent et se gardent hors-ligne comme les autres ; les playlists SoundCloud s'ouvrent et s'importent par leur lien
+- Réglages : une partie « Fournisseurs » pour activer ou désactiver YouTube et SoundCloud
+
 ## 1.0.6
 
 - En voiture : favoris, écoutes récentes et playlists accessibles depuis l'écran de l'autoradio, avec Android Auto ou en Bluetooth quand le téléphone le permet

@@ -1,6 +1,11 @@
 package app.onde
 
 import app.onde.data.AutoBackup
+import app.onde.data.Catalog
+import app.onde.data.SearchFilter
+import app.onde.data.interleave
+import app.onde.data.isSoundCloud
+import app.onde.data.trackUrl
 import app.onde.data.Track
 import app.onde.data.TrackSort
 import app.onde.data.Updater.Companion.isNewer
@@ -15,6 +20,7 @@ import app.onde.data.looksLikeClip
 import app.onde.data.matches
 import app.onde.data.searchWords
 import app.onde.data.songKey
+import app.onde.data.sourceName
 import app.onde.data.sortedBy
 import app.onde.playback.EqPreset
 import app.onde.playback.Equalizer
@@ -154,5 +160,18 @@ class LogicTest {
         assertNull(LoudnessMeter().apply { add(FloatArray(96000), 2, 48000) }.result())
         assertEquals(1f, volumeFor(-20f), 0.001f)
         assertEquals(0.5f, volumeFor(-10f), 0.01f)
+    }
+
+    @Test fun `fournisseurs entrelacés et liens de partage`() {
+        assertEquals(listOf(1, 10, 2, 20, 3), interleave(listOf(listOf(1, 2, 3), listOf(10, 20))))
+        assertEquals(emptyList<Int>(), interleave(emptyList<List<Int>>()))
+        assertTrue(isSoundCloud("sc:artiste:titre"))
+        assertFalse(isSoundCloud("dQw4w9WgXcQ"))
+        assertEquals("https://soundcloud.com/artiste/titre", trackUrl("sc:artiste:titre"))
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackUrl("dQw4w9WgXcQ"))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false))
+        assertEquals("SoundCloud", sourceName("sc:artiste:titre"))
+        assertEquals("SoundCloud", sourceName("https://soundcloud.com/artiste/sets/album"))
+        assertEquals("YouTube", sourceName("dQw4w9WgXcQ"))
     }
 }
