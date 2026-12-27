@@ -133,7 +133,7 @@ fun PlaylistScreen(id: Long, onBack: () -> Unit) {
     )
 }
 
-/** Album ou playlist YouTube, SoundCloud ou Audiomack, enregistrable dans la bibliothèque. */
+/** Album ou playlist d'un fournisseur, enregistrable dans la bibliothèque. */
 @Composable
 fun RemotePlaylistScreen(url: String, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val app = LocalApp.current

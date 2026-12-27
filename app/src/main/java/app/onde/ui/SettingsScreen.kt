@@ -46,9 +46,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { ScreenTitle("Réglages", onBack) }
 
         item { Section("Fournisseurs") }
-        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud, s.audiomack) }
-        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube, s.audiomack) }
-        item { Provider("Audiomack", "Afrobeats, hip-hop et mixtapes", s.audiomack, s.youtube, s.soundcloud) }
+        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud, s.audiomack, s.bandcamp) }
+        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube, s.audiomack, s.bandcamp) }
+        item { Provider("Audiomack", "Afrobeats, hip-hop et mixtapes", s.audiomack, s.youtube, s.soundcloud, s.bandcamp) }
+        item { Provider("Bandcamp", "Albums d'artistes et de labels indépendants", s.bandcamp, s.youtube, s.soundcloud, s.audiomack) }
 
         item { Section("Cache et trajets sans réseau") }
         item {

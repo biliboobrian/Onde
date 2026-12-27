@@ -107,17 +107,20 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
     val youtube by app.settings.youtube.flow.collectAsStateWithLifecycle()
     val audiomack by app.settings.audiomack.flow.collectAsStateWithLifecycle()
+    val soundcloud by app.settings.soundcloud.flow.collectAsStateWithLifecycle()
+    val bandcamp by app.settings.bandcamp.flow.collectAsStateWithLifecycle()
     val tv = LocalLayout.current.tv
     // À la télécommande, la sélection reste sur le champ : l'effacer la ferait sauter ailleurs.
     val stopEditing = { editing = false; keyboard?.hide(); if (!tv) focus.clearFocus() }
     val submit = { q: String -> if (q.isNotBlank()) { stopEditing(); model.submit(app, q) } }
     BackHandler(editing) { stopEditing() }
-    // À la télécommande, dicter va plus vite que le clavier à l'écran.
+    // Dicter lance la recherche directement : plus rapide que le clavier, surtout à la télécommande.
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(submit)
     }
     val dictate = {
         val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Que veux-tu écouter ?")
         try { voice.launch(ask) } catch (_: ActivityNotFoundException) { app.messages.tryEmit("Recherche vocale indisponible sur cet appareil") }
         Unit
     }
@@ -131,7 +134,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
                 if (model.text.isNotEmpty()) IconButton({ model.type(app, ""); model.query = "" }) { Icon(Icons.Rounded.Close, "Effacer") }
-                else if (tv) IconButton(dictate) { Icon(Icons.Rounded.Mic, "Recherche vocale") }
+                else IconButton(dictate) { Icon(Icons.Rounded.Mic, "Recherche vocale") }
             },
             singleLine = true, shape = CircleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -163,7 +166,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
             return@Column
         }
 
-        val filters = remember(youtube, audiomack) { Catalog.filters(youtube, audiomack) }
+        val filters = remember(youtube, soundcloud, audiomack, bandcamp) { Catalog.filters(youtube, soundcloud, audiomack, bandcamp) }
         LaunchedEffect(filters) { if (model.filter !in filters) model.select(app, SearchFilter.Songs) }
         PillTabs(filters, model.filter, { it.label }) { model.select(app, it) }
         Spacer(Modifier.height(8.dp))

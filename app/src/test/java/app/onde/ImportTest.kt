@@ -16,6 +16,8 @@ class ImportTest {
         assertEquals(Link.Audiomack("https://audiomack.com/burna-boy/album/love-damini"), findLink("Écoute https://audiomack.com/burna-boy/album/love-damini?share=1"))
         assertEquals(Link.Audiomack("https://www.audiomack.com/john/playlist/best-of-2026"), findLink("https://www.audiomack.com/john/playlist/best-of-2026"))
         assertEquals(Link.NotAPlaylist, findLink("https://audiomack.com/burna-boy/song/last-last-africa"))
+        assertEquals(Link.Bandcamp("https://khruangbin.bandcamp.com/album/mordechai"), findLink("https://khruangbin.bandcamp.com/album/mordechai?from=search"))
+        assertEquals(Link.NotAPlaylist, findLink("https://khruangbin.bandcamp.com/track/first-class"))
         assertEquals(Link.Short("https://link.deezer.com/s/30abc"), findLink("Ma playlist https://link.deezer.com/s/30abc !"))
         assertEquals(Link.NotAPlaylist, findLink("https://open.spotify.com/track/37i9dQZF1DXcBWIGoYBM5M"))
         assertNull(findLink("bonjour https://exemple.com/playlist/1"))

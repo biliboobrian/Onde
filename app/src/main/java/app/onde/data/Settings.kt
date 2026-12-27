@@ -41,6 +41,7 @@ class Settings(context: Context) {
     val youtube = bool("youtube", true)
     val soundcloud = bool("soundcloud", true)
     val audiomack = bool("audiomack", false)
+    val bandcamp = bool("bandcamp", false)
     /** Clé et secret que le site d'Audiomack publie dans ses scripts, relus s'ils sont refusés. */
     var audiomackKeys: Pair<String, String>?
         get() = prefs.getString("audiomackKey", null)?.let { key -> prefs.getString("audiomackSecret", null)?.let { key to it } }

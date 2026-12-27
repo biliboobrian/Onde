@@ -6,6 +6,7 @@ import app.onde.data.SearchFilter
 import app.onde.data.interleave
 import app.onde.data.isSoundCloud
 import app.onde.data.isAudiomack
+import app.onde.data.isBandcamp
 import app.onde.data.isTrackId
 import app.onde.data.trackUrl
 import app.onde.data.Track
@@ -123,6 +124,8 @@ class LogicTest {
         assertTrue(isTrackId("sc:dj-kb:get-lucky-original-version"))
         assertFalse(isTrackId("sc:dj-kb"))
         assertTrue(isTrackId("am:18375365:burna-boy:last-last-africa"))
+        assertTrue(isTrackId("bc:khruangbin:first-class"))
+        assertFalse(isTrackId("bc:khruangbin"))
         assertFalse(isTrackId("am:burna-boy:last-last-africa"))
         assertFalse(isTrackId("sc:"))
         assertFalse(isTrackId("trop-court"))
@@ -184,9 +187,15 @@ class LogicTest {
         assertFalse(isSoundCloud("dQw4w9WgXcQ"))
         assertEquals("https://soundcloud.com/artiste/titre", trackUrl("sc:artiste:titre"))
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackUrl("dQw4w9WgXcQ"))
-        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false, audiomack = false))
-        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists), Catalog.filters(youtube = false, audiomack = true))
-        assertEquals(SearchFilter.entries, Catalog.filters(youtube = true, audiomack = false))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false, soundcloud = true, audiomack = false, bandcamp = false))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists), Catalog.filters(youtube = false, soundcloud = false, audiomack = true, bandcamp = false))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Albums), Catalog.filters(youtube = false, soundcloud = false, audiomack = false, bandcamp = true))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists), Catalog.filters(youtube = false, soundcloud = true, audiomack = false, bandcamp = true))
+        assertEquals(SearchFilter.entries, Catalog.filters(youtube = true, soundcloud = false, audiomack = false, bandcamp = false))
+        assertTrue(isBandcamp("bc:khruangbin:first-class"))
+        assertEquals("https://khruangbin.bandcamp.com/track/first-class", trackUrl("bc:khruangbin:first-class"))
+        assertEquals("Bandcamp", sourceName("bc:khruangbin:first-class"))
+        assertEquals("Bandcamp", sourceName("https://khruangbin.bandcamp.com/album/mordechai"))
         assertTrue(isAudiomack("am:18375365:burna-boy:last-last-africa"))
         assertFalse(isAudiomack("sc:artiste:titre"))
         assertEquals("https://audiomack.com/burna-boy/song/last-last-africa", trackUrl("am:18375365:burna-boy:last-last-africa"))

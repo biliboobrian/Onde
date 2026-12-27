@@ -65,7 +65,7 @@ class Radios(private val catalog: Catalog, private val library: LibraryDao) {
 
     /** Version audio officielle de [track] si c'est un clip et qu'elle existe, sinon [track]. Une recherche au plus. */
     suspend fun audioVersion(track: Track): Track {
-        if (isSoundCloud(track.id) || isAudiomack(track.id) || !track.looksLikeClip()) return track
+        if (sourceName(track.id) != "YouTube" || !track.looksLikeClip()) return track
         audioVersions[track.id]?.let { return it }
         if (System.currentTimeMillis() < pausedUntil) return track
         delay(1_000) // ménage YouTube, qui bloque les rafales de requêtes

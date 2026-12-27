@@ -2,6 +2,12 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.15
+
+- Bandcamp rejoint les fournisseurs, à activer dans Réglages › Fournisseurs : recherche de titres et d'albums, lecture, cache et hors-ligne
+- Recherche vocale : un micro dans le champ de recherche lance la recherche à la voix
+- Les onglets de recherche s'adaptent aux fournisseurs actifs
+
 ## 1.0.14
 
 - Audiomack rejoint les fournisseurs, à activer dans Réglages › Fournisseurs : recherche de titres, d'albums et de playlists, lecture, cache et hors-ligne
