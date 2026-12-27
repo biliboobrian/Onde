@@ -51,7 +51,9 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
     if (planning) TripSheet(most + liked + history) { planning = false }
 
     val tv = LocalLayout.current.tv
-    val columns = (LocalLayout.current.width / 200.dp).toInt().coerceIn(2, 4)
+    val columns = (LocalLayout.current.width / 200.dp).toInt().coerceIn(3, 4)
+    // Sur un téléphone, trois cases de front sont étroites : le texte se resserre pour ne pas couper les mots.
+    val narrow = LocalLayout.current.width < 600.dp
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {
             ScreenTitle("Onde") {
@@ -112,9 +114,9 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
                     Box(
                         Modifier.weight(1f).height(72.dp).clip(CoverShape)
                             .background(Brush.linearGradient(listOf(Color.hsl(mood.hue, 0.5f, 0.42f), Color.hsl((mood.hue + 40) % 360, 0.5f, 0.22f))))
-                            .clickable(enabled = !radioLoading) { app.player.startRadio(mood.name, mood.seeds) }.padding(16.dp),
+                            .clickable(enabled = !radioLoading) { app.player.startRadio(mood.name, mood.seeds) }.padding(if (narrow) 10.dp else 16.dp),
                         contentAlignment = Alignment.CenterStart,
-                    ) { Text(mood.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(mood.name, color = Color.White, fontSize = if (narrow) 14.sp else 16.sp, lineHeight = if (narrow) 18.sp else 22.sp, fontWeight = FontWeight.Bold) }
                 }
                 // La dernière rangée garde des cases de la même largeur.
                 repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
