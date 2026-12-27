@@ -137,6 +137,7 @@ class PlaybackService : MediaLibraryService() {
     private inner class Listener : Player.Listener {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             historyJob?.cancel()
+            app.cache.playing = item?.mediaId
             if (item == null) return
             adjustVolume()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !app.network.online &&
@@ -146,6 +147,7 @@ class PlaybackService : MediaLibraryService() {
                 app.library.remember(listOf(item.toTrack()))
                 player.awaitPlayed(10_000)
                 app.library.markPlayed(item.mediaId)
+                app.cache.touch(item.mediaId)
             }
             saveQueue(); extendQueue(); prefetch()
         }

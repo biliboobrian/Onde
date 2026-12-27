@@ -355,7 +355,7 @@ private fun QueueSheet(state: PlayerState, onClose: () -> Unit) {
             itemsIndexed(queue, { _, e -> e.uid }) { i, entry ->
                 ReorderableItem(reorder, entry.uid) { dragging ->
                     Surface(color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent) {
-                        TrackRow(entry.track, { app.player.jumpTo(i) }, current = i == state.index) {
+                        TrackRow(entry.track, { if (i == state.index) onClose() else app.player.jumpTo(i) }, current = i == state.index) {
                             IconButton({ app.player.removeAt(i) }) { Icon(Icons.Rounded.Close, "Retirer", Modifier.alpha(0.5f)) }
                             // Déplacer demande un glissement du doigt.
                             if (!tv) IconButton({}, Modifier.draggableHandle(

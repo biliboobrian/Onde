@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -135,6 +137,7 @@ private fun App() {
                         scope.launch { progress.animateTo(0f) }
                         nav.navigate("artist/${Uri.encode(name)}") { launchSingleTop = true }
                     }
+                    sheets.openPlayer = { if (!layout.panel) scope.launch { progress.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow)) } }
                     val route = nav.currentBackStackEntryAsState().value?.destination?.route
                     var root by remember { mutableStateOf(Root.Home) }
                     LaunchedEffect(route) { Root.entries.find { it.route == route }?.let { root = it } }

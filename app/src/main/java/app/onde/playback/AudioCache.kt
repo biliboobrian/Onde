@@ -24,13 +24,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import java.util.TreeSet
+import kotlinx.coroutines.withContext
 
 fun trackUri(id: String) = "onde://track/$id".toUri()
 
 /**
  * Cache audio unique. Tout ce qui est écouté ou préchargé y reste jusqu'à la limite choisie ;
  * les titres épinglés (« hors-ligne ») ne comptent pas dans cette limite et ne sont jamais évincés.
+ *
+ * Chaque titre a une date de cache : celle de sa mise en cache, repoussée à chaque écoute (voir [touch]).
+ * Quand la place manque, les titres partent en entier, de la date la plus ancienne à la plus récente.
  */
 @OptIn(UnstableApi::class)
 class AudioCache(private val app: OndeApp) {
@@ -43,6 +46,9 @@ class AudioCache(private val app: OndeApp) {
     private val pinnedState = MutableStateFlow<Set<String>?>(null)
     /** null tant que la bibliothèque n'est pas lue : dans ce cas rien n'est évincé. */
     val pinned: StateFlow<Set<String>?> = pinnedState
+
+    /** Titre en cours de lecture, jamais évincé. */
+    @Volatile var playing: String? = null
 
     private val cache = SimpleCache(app.filesDir.resolve("audio"), Evictor(), StandaloneDatabaseProvider(app))
 
@@ -89,6 +95,15 @@ class AudioCache(private val app: OndeApp) {
         return cache.getContentMetadata(id).get(ITAG, -1L).toInt().takeIf { it > 0 }
     }
 
+    /** Le titre vient d'être écouté : sa date de cache devient celle de maintenant. */
+    suspend fun touch(id: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            // Rien à dater s'il n'est pas en cache : la date sera celle de sa mise en cache.
+            if (cache.getCachedSpans(id).isNotEmpty())
+                cache.applyContentMetadataMutations(id, ContentMetadataMutations().set(PLAYED, System.currentTimeMillis()))
+        }
+    }
+
     fun setItag(id: String, itag: Int) {
         if (cache.getContentMetadata(id).get(ITAG, -1L).toInt() != itag)
             cache.applyContentMetadataMutations(id, ContentMetadataMutations().set(ITAG, itag.toLong()))
@@ -108,27 +123,43 @@ class AudioCache(private val app: OndeApp) {
     }
 
     private inner class Evictor : CacheEvictor {
-        private val spans = TreeSet<CacheSpan>(compareBy({ it.lastTouchTimestamp }, { it.key }, { it.position }))
+        private val spans = HashMap<String, HashSet<CacheSpan>>()
 
-        override fun requiresCacheSpanTouches() = true
+        // Lire un morceau ne change pas sa date : elle reste celle de son écriture, donc de la mise en cache.
+        override fun requiresCacheSpanTouches() = false
         override fun onCacheInitialized() {}
         override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) =
-            evict(cache, if (length == C.LENGTH_UNSET.toLong()) 0 else length)
-        override fun onSpanAdded(cache: Cache, span: CacheSpan) { spans.add(span); evict(cache, 0); changes.tryEmit(Unit) }
-        override fun onSpanRemoved(cache: Cache, span: CacheSpan) { spans.remove(span); changes.tryEmit(Unit) }
-        override fun onSpanTouched(cache: Cache, old: CacheSpan, new: CacheSpan) { spans.remove(old); spans.add(new) }
+            evict(cache, if (length == C.LENGTH_UNSET.toLong()) 0 else length, key)
+        override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+            spans.getOrPut(span.key) { HashSet() }.add(span)
+            evict(cache, 0, span.key)
+            changes.tryEmit(Unit)
+        }
+        override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
+            spans[span.key]?.let { if (it.remove(span) && it.isEmpty()) spans.remove(span.key) }
+            changes.tryEmit(Unit)
+        }
+        override fun onSpanTouched(cache: Cache, old: CacheSpan, new: CacheSpan) {
+            spans[old.key]?.let { it.remove(old); it.add(new) }
+        }
 
-        private fun evict(cache: Cache, needed: Long) {
+        /** Dernière écoute si elle est connue, sinon mise en cache : la date d'écriture du morceau le plus récent. */
+        private fun dateOf(cache: Cache, key: String, parts: List<CacheSpan>) =
+            maxOf(cache.getContentMetadata(key).get(PLAYED, 0L), parts.maxOf { it.lastTouchTimestamp })
+
+        /** Libère [needed] octets pour [writing], le titre en cours d'écriture, qui n'est pas évincé. */
+        private fun evict(cache: Cache, needed: Long, writing: String) {
             val pins = pinnedState.value ?: return
-            val evictable = spans.filter { it.key !in pins }
-            var excess = evictable.sumOf { it.length } + needed - app.settings.cacheLimitMb.value * 1024L * 1024
-            for (span in evictable) {
+            val evictable = spans.filterKeys { it !in pins && it != writing && it != playing }.map { it.key to it.value.toList() }
+            var excess = evictable.sumOf { (_, parts) -> parts.sumOf { it.length } } + needed - app.settings.cacheLimitMb.value * 1024L * 1024
+            if (excess <= 0) return
+            for ((_, parts) in evictable.sortedBy { (key, parts) -> dateOf(cache, key, parts) }) {
                 if (excess <= 0) break
-                excess -= span.length
-                cache.removeSpan(span)
+                // Le titre part en entier : une moitié de titre ne sert à rien hors-ligne.
+                for (span in parts) { excess -= span.length; cache.removeSpan(span) }
             }
         }
     }
 
-    private companion object { const val ITAG = "itag" }
+    private companion object { const val ITAG = "itag"; const val PLAYED = "played" }
 }

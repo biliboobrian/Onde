@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.13
+
+- Toucher le titre en cours dans une liste ouvre l'écran de lecture au lieu de le recommencer
+- Cache : quand il est plein, les titres écoutés ou mis en cache il y a le plus longtemps partent en premier, en entier
+
 ## 1.0.12
 
 - Accueil : toucher une radio ne décale plus l'écran, et c'est bien la case touchée qui réagit

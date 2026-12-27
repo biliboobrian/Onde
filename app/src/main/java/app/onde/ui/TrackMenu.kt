@@ -34,6 +34,8 @@ class Sheets {
     var removeFrom by mutableStateOf<Long?>(null)
     /** Ouvre la page d'un artiste, depuis n'importe où. */
     var openArtist: (String) -> Unit = {}
+    /** Déploie l'écran de lecture. */
+    var openPlayer: () -> Unit = {}
     var addToPlaylist by mutableStateOf<List<Track>?>(null)
     var sleep by mutableStateOf(false)
     var equalizer by mutableStateOf(false)

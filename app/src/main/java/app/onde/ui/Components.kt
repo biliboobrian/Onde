@@ -142,6 +142,7 @@ fun TrackRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val app = LocalApp.current
+    val sheets = LocalSheets.current
     val player = app.player.state.collectAsStateWithLifecycle()
     val cache = app.cache.status.collectAsStateWithLifecycle()
     val pinned by app.cache.pinned.collectAsStateWithLifecycle()
@@ -153,7 +154,8 @@ fun TrackRow(
         modifier.fillMaxWidth()
             // À la télécommande : un appui long sur OK, ou la touche Menu, ouvre les options.
             .onKeyEvent { event -> (event.key == Key.Menu && onMenu != null).also { if (it && event.type == KeyEventType.KeyUp) onMenu?.invoke() } }
-            .combinedClickable(onClick = onClick, onLongClick = onMenu)
+            // Toucher le titre en cours mène à l'écran de lecture au lieu de le recommencer ; la file d'attente décide elle-même.
+            .combinedClickable(onClick = { if (active && current == null) sheets.openPlayer() else onClick() }, onLongClick = onMenu)
             .alpha(if (network.online || cached) 1f else 0.4f)
             .padding(start = Gutter, end = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
