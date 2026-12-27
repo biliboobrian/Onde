@@ -58,8 +58,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val audiomack by lazy { Audiomack(http, { settings.audiomackKeys }, { settings.audiomackKeys = it }) }
     val bandcamp by lazy { Bandcamp(http) }
     val imports by lazy { Imports(http, youtube, soundcloud, audiomack, bandcamp) }
-    val catalog by lazy { Catalog(youtube, soundcloud, audiomack, bandcamp, settings) }
-    val radios by lazy { Radios(catalog, library) }
+    val catalog by lazy { Catalog(youtube, soundcloud, audiomack, bandcamp, settings.providers) }
+    val radios by lazy { Radios(catalog) { library.blockedKeys() } }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }

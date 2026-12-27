@@ -1,0 +1,431 @@
+import { audioUrl, coverUrl, get, post, type Track } from './api'
+import { cached, prefetch, setCurrent, touch } from './cache.svelte'
+import { app, attempt, device, loadState, toast } from './store.svelte'
+
+export interface Entry { uid: number; track: Track }
+/** Minuteur de sommeil : une heure d'arrêt, ou la fin du titre en cours. */
+export type Sleep = null | { at: number } | 'end'
+
+export const player = $state({
+  queue: [] as Entry[],
+  index: 0,
+  playing: false,
+  loading: false,
+  position: 0,
+  duration: 0,
+  /** 0 : aucune répétition, 1 : toute la file, 2 : le titre en cours. */
+  repeat: 0 as 0 | 1 | 2,
+  shuffled: false,
+  /** Nom de la radio en cours, ou null si la file est une simple liste. */
+  radio: null as string | null,
+  radioLoading: false,
+  sleep: null as Sleep,
+})
+
+export const currentTrack = (): Track | undefined => player.queue[player.index]?.track
+
+const FADE = 6
+export const EQ_BANDS = [60, 230, 910, 3600, 14000]
+export const EQ_PRESETS: [string, number[]][] = [
+  ['Neutre', [0, 0, 0, 0, 0]], ['Voiture', [5, -1, 0, 3, 4]], ['Basses', [6, 3, 0, 0, 0]],
+  ['Voix', [-3, 0, 3, 3, 0]], ['Aigus', [0, 0, 0, 3, 5]], ['Nuit', [-5, -1, 0, 0, -2]],
+]
+
+// Deux lecteurs : pendant un fondu, la fin d'un titre et le début du suivant jouent ensemble.
+const els = [new Audio(), new Audio()]
+let active = 0
+const el = () => els[active]
+let uid = 0
+let fade: number | null = null
+/** Ordre d'origine de la file quand la lecture aléatoire est active. */
+let original: number[] | null = null
+let listened = 0
+let lastTick = 0
+let marked = false
+let errors = 0
+let extending = false
+/** La file s'est terminée en attendant des titres similaires : la lecture reprend à leur arrivée. */
+let waitingForMore = false
+let sleepTimer = 0
+let saveTimer = 0
+
+// --- Volume homogène ---
+const lufs = new Map<string, number | null>()
+/** Même règle que l'app Android : tous les titres ramenés à -16 LUFS, sans jamais amplifier. */
+function level(id: string) {
+  if (!app.settings.evenVolume) return 1
+  return Math.min(1, Math.max(0.1, 10 ** ((-16 - (lufs.get(id) ?? -10)) / 20)))
+}
+async function measure(id: string, again = true) {
+  if (typeof lufs.get(id) === 'number') return
+  try {
+    const r = await get<{ lufs: number | null }>(`/api/loudness?id=${encodeURIComponent(id)}`)
+    lufs.set(id, r.lufs)
+    if (r.lufs !== null && currentTrack()?.id === id && fade === null) el().volume = level(id)
+    // Le serveur mesure le volume une fois le titre téléchargé : un second essai le trouve.
+    else if (r.lufs === null && again) setTimeout(() => { if (currentTrack()?.id === id) measure(id, false) }, 20_000)
+  } catch { /* sans réseau : volume habituel */ }
+}
+
+// --- Égaliseur ---
+let ctx: AudioContext | null = null
+let filters: BiquadFilterNode[] = []
+let headroom: GainNode | null = null
+/** Applique les réglages. Le circuit audio n'est créé que si l'égaliseur sert : sans lui, la lecture en arrière-plan est plus fiable sur mobile. */
+export function applyEq() {
+  const s = app.settings
+  if (!s.equalizer && !ctx) return
+  if (!ctx) {
+    ctx = new AudioContext()
+    headroom = ctx.createGain()
+    filters = EQ_BANDS.map(f => { const b = ctx!.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = 0.9; return b })
+    let node: AudioNode = headroom
+    for (const f of filters) { node.connect(f); node = f }
+    node.connect(ctx.destination)
+    for (const a of els) ctx.createMediaElementSource(a).connect(headroom)
+  }
+  const gains = s.equalizer ? s.eqGains : [0, 0, 0, 0, 0]
+  filters.forEach((f, i) => { f.gain.value = gains[i] ?? 0 })
+  // Le niveau général baisse d'autant que la bande la plus poussée, pour que le son ne sature jamais.
+  headroom!.gain.value = 10 ** (-Math.max(0, ...gains) / 20)
+  ctx.resume().catch(() => {})
+}
+
+// --- Lecture ---
+function nextIndex(): number | null {
+  if (player.index + 1 < player.queue.length) return player.index + 1
+  return player.repeat === 1 && player.queue.length > 0 ? 0 : null
+}
+
+function stopFade() {
+  if (fade === null) return
+  clearInterval(fade)
+  fade = null
+  const other = els[1 - active]
+  other.pause()
+  other.removeAttribute('src')
+  const t = currentTrack()
+  if (t) el().volume = level(t.id)
+}
+
+function load(index: number, autoplay = true, at = 0) {
+  stopFade()
+  const t = player.queue[index]?.track
+  if (!t) return
+  player.index = index
+  const a = el()
+  listened = 0
+  marked = false
+  waitingForMore = false
+  a.src = audioUrl(t.id)
+  a.volume = level(t.id)
+  if (at > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at }, { once: true })
+  player.position = at
+  player.duration = t.duration
+  player.loading = autoplay
+  if (autoplay) {
+    if (app.settings.equalizer) applyEq()
+    a.play().catch(() => {})
+  }
+  trackChanged()
+}
+
+function startFade(next: number) {
+  const from = el()
+  const fromLevel = from.volume
+  active = 1 - active
+  const to = el()
+  const t = player.queue[next].track
+  player.index = next
+  listened = 0
+  marked = false
+  to.src = audioUrl(t.id)
+  to.volume = 0
+  to.play().catch(() => {})
+  const started = performance.now()
+  fade = window.setInterval(() => {
+    const k = Math.min(1, (performance.now() - started) / (FADE * 1000))
+    from.volume = fromLevel * (1 - k)
+    to.volume = level(t.id) * k
+    if (k >= 1) stopFade()
+  }, 100)
+  trackChanged()
+}
+
+function trackChanged() {
+  const t = currentTrack()
+  setCurrent(t?.id ?? null)
+  if (t) measure(t.id)
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = t
+      ? new MediaMetadata({ title: t.title, artist: t.artist, artwork: t.cover ? [{ src: coverUrl(t.cover), sizes: '512x512' }] : [] })
+      : null
+  }
+  queueChanged()
+}
+
+function queueChanged() {
+  // Le titre en cours puis les suivants : tout ce qui va jouer se garde sur l'appareil.
+  const ahead = player.queue.slice(player.index, player.index + 1 + device.prefetchCount).map(e => e.track.id)
+  if (!(navigator as any).connection?.saveData) prefetch(ahead)
+  save()
+  extend()
+}
+
+/** Prolonge la file avec des titres similaires au dernier, pour une radio ou quand la lecture automatique est active. */
+async function extend() {
+  if (extending || player.queue.length === 0 || !app.online) return
+  if (player.radio === null && !app.settings.autoplay) return
+  if (player.queue.length - player.index > 3) return
+  extending = true
+  try {
+    const last = player.queue[player.queue.length - 1].track
+    const fresh = await post<Track[]>('/api/radio/similar', { track: last, known: player.queue.map(e => e.track.key) })
+    if (fresh.length > 0) {
+      player.queue.push(...fresh.slice(0, 25).map(track => ({ uid: ++uid, track })))
+      if (waitingForMore) load(player.index + 1)
+      else queueChanged()
+    }
+  } catch { /* la file reste telle quelle */ } finally {
+    extending = false
+  }
+}
+
+function ended() {
+  if (player.sleep === 'end') { setSleep(null); player.playing = false; return }
+  if (player.repeat === 2) { el().currentTime = 0; el().play().catch(() => {}); return }
+  const next = nextIndex()
+  if (next !== null) return load(next)
+  player.playing = false
+  waitingForMore = extending
+}
+
+function failed() {
+  const t = currentTrack()
+  if (!t || !el().getAttribute('src')) return
+  player.loading = false
+  if (!app.online) {
+    // Sans réseau, on passe aux titres disponibles au lieu de s'arrêter.
+    const next = app.settings.offlineFallback ? player.queue.findIndex((e, i) => i > player.index && cached.has(e.track.id)) : -1
+    if (next >= 0) return load(next)
+    player.playing = false
+    return toast('Pas de réseau, et la suite de la file n\'est pas en cache')
+  }
+  toast(`Lecture impossible : ${t.title}`)
+  const next = nextIndex()
+  if (++errors < 3 && next !== null) load(next)
+  else player.playing = false
+}
+
+els.forEach((a, i) => {
+  a.preload = 'auto'
+  a.addEventListener('timeupdate', () => {
+    if (i !== active) return
+    player.position = a.currentTime
+    if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration
+    const now = performance.now()
+    if (!a.paused && now - lastTick < 2000) listened += (now - lastTick) / 1000
+    lastTick = now
+    const t = currentTrack()
+    // Dix secondes d'écoute réelle : le titre compte dans l'historique, et sa date de cache est repoussée.
+    if (t && !marked && listened >= 10) {
+      marked = true
+      touch(t.id)
+      // L'accueil et l'historique se rechargent : le titre y apparaît tout de suite.
+      post('/api/played', { track: t }).then(() => { app.version++ }).catch(() => {})
+    }
+    const left = a.duration - a.currentTime
+    const next = nextIndex()
+    if (app.settings.crossfade && fade === null && next !== null && player.repeat !== 2 && player.sleep !== 'end'
+      && a.duration > 30 && left <= FADE && left > 0.5 && !a.paused) startFade(next)
+    if (Math.floor(a.currentTime) % 5 === 0) save()
+  })
+  a.addEventListener('playing', () => { if (i === active) { player.loading = false; player.playing = true; errors = 0 } })
+  a.addEventListener('waiting', () => { if (i === active) player.loading = true })
+  a.addEventListener('play', () => { if (i === active) player.playing = true })
+  a.addEventListener('pause', () => { if (i === active && !a.ended) player.playing = false })
+  a.addEventListener('ended', () => { if (i === active) ended() })
+  a.addEventListener('error', () => { if (i === active) failed() })
+})
+
+function entries(tracks: Track[]): Entry[] { return tracks.map(track => ({ uid: ++uid, track })) }
+function shuffle<T>(list: T[]): T[] {
+  const a = [...list]
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+  return a
+}
+
+export function play(tracks: Track[], start = 0, options: { radio?: string | null; shuffle?: boolean } = {}) {
+  if (tracks.length === 0) return
+  let list = entries(tracks)
+  original = options.shuffle ? list.map(e => e.uid) : null
+  if (options.shuffle) list = shuffle(list)
+  player.queue = list
+  player.radio = options.radio ?? null
+  player.shuffled = !!options.shuffle
+  load(options.shuffle ? 0 : start)
+}
+
+/** Démarre tout de suite sur [track] ; la file se complète avec des titres similaires. */
+export function startRadio(track: Track) {
+  const name = `Radio · ${track.title}`
+  if (currentTrack()?.id === track.id) {
+    player.queue = player.queue.slice(0, player.index + 1)
+    player.radio = name
+    original = null
+    player.shuffled = false
+    if (el().paused) toggle()
+    queueChanged()
+  } else play([track], 0, { radio: name })
+  toast(`Radio lancée à partir de « ${track.title} »`)
+}
+
+async function launchRadio(name: string, load: () => Promise<Track[]>) {
+  if (player.radioLoading) return
+  player.radioLoading = true
+  try {
+    const tracks = await load()
+    if (tracks.length === 0) toast('Aucun titre trouvé pour cette radio')
+    else play(tracks, 0, { radio: `Radio · ${name}` })
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e))
+  } finally {
+    player.radioLoading = false
+  }
+}
+export const radioForQuery = (query: string) => launchRadio(query, () => get<Track[]>(`/api/radio/query?q=${encodeURIComponent(query)}`))
+export const radioForStyle = (name: string, seeds: string[]) => launchRadio(name, () => post<Track[]>('/api/radio/style', { seeds }))
+
+export function playNext(tracks: Track[]) {
+  if (player.queue.length === 0) return play(tracks)
+  player.queue.splice(player.index + 1, 0, ...entries(tracks))
+  queueChanged()
+  toast('Sera lu juste après')
+}
+
+export function enqueue(tracks: Track[]) {
+  if (player.queue.length === 0) return play(tracks)
+  player.queue.push(...entries(tracks))
+  queueChanged()
+  toast('Ajouté à la file d\'attente')
+}
+
+export function toggle() {
+  if (!currentTrack()) return
+  stopFade()
+  const a = el()
+  if (!a.paused) return a.pause()
+  if (app.settings.equalizer) applyEq()
+  // File restaurée à l'ouverture, ou terminée : le titre n'est pas encore chargé.
+  if (!a.getAttribute('src')) load(player.index, true, player.position)
+  else if (a.ended) load(0)
+  else a.play().catch(() => {})
+}
+
+export function next() { const n = nextIndex(); if (n !== null) load(n) }
+export function previous() { if (player.position > 3 || player.index === 0) seek(0); else load(player.index - 1) }
+export function seek(seconds: number) {
+  stopFade()
+  player.position = seconds
+  if (el().getAttribute('src')) el().currentTime = seconds
+}
+export function jumpTo(index: number) { load(index) }
+
+export function move(from: number, to: number) {
+  if (from === to || to < 0 || to >= player.queue.length) return
+  const [item] = player.queue.splice(from, 1)
+  player.queue.splice(to, 0, item)
+  if (from === player.index) player.index = to
+  else if (from < player.index && to >= player.index) player.index--
+  else if (from > player.index && to <= player.index) player.index++
+  queueChanged()
+}
+
+export function removeAt(index: number) {
+  if (index === player.index) {
+    player.queue.splice(index, 1)
+    if (player.queue[index]) load(index, player.playing)
+    else { stop(); player.index = Math.max(0, player.queue.length - 1) }
+  } else {
+    player.queue.splice(index, 1)
+    if (index < player.index) player.index--
+    queueChanged()
+  }
+}
+
+function stop() {
+  stopFade()
+  el().pause()
+  el().removeAttribute('src')
+  player.playing = false
+  player.loading = false
+  save()
+}
+
+export function cycleRepeat() { player.repeat = ((player.repeat + 1) % 3) as 0 | 1 | 2 }
+
+/** Mélange réellement les titres à venir : la file affichée est toujours l'ordre de lecture (et de préchargement). */
+export function toggleShuffle() {
+  const head = player.queue.slice(0, player.index + 1)
+  const upcoming = player.queue.slice(player.index + 1)
+  if (original === null) {
+    original = player.queue.map(e => e.uid)
+    player.queue = [...head, ...shuffle(upcoming)]
+  } else {
+    const rank = new Map(original.map((id, i) => [id, i]))
+    original = null
+    player.queue = [...head, ...upcoming.sort((a, b) => (rank.get(a.uid) ?? 1e9) - (rank.get(b.uid) ?? 1e9))]
+  }
+  player.shuffled = original !== null
+  queueChanged()
+}
+
+/** Écarte un titre ou son artiste des radios, et le retire de ce qui va être joué. */
+export async function block(track: Track, artist: boolean) {
+  await attempt(() => post('/api/blocked', { track, artist }))
+  const same = (t: Track) => (artist ? t.artist.toLowerCase() === track.artist.toLowerCase() : t.key === track.key)
+  player.queue = player.queue.filter((e, i) => i <= player.index || !same(e.track))
+  const now = currentTrack()
+  if (now && same(now) && nextIndex() !== null) next()
+  toast(`« ${artist ? track.artist : track.title} » ne sera plus proposé`)
+  loadState()
+}
+
+export function setSleep(sleep: Sleep) {
+  clearTimeout(sleepTimer)
+  player.sleep = sleep
+  if (sleep && sleep !== 'end') sleepTimer = window.setTimeout(() => { stopFade(); el().pause(); player.sleep = null }, Math.max(0, sleep.at - Date.now()))
+}
+
+// --- File gardée d'une visite à l'autre ---
+function save() {
+  if (saveTimer) return
+  saveTimer = window.setTimeout(() => {
+    saveTimer = 0
+    try {
+      localStorage.setItem('queue', JSON.stringify({ tracks: player.queue.map(e => e.track), index: player.index, position: player.position, radio: player.radio }))
+    } catch { /* stockage plein : sans gravité */ }
+  }, 1000)
+}
+
+export function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('queue') ?? 'null')
+    if (!saved?.tracks?.length) return
+    player.queue = entries(saved.tracks)
+    player.index = Math.min(saved.index ?? 0, player.queue.length - 1)
+    player.position = saved.position ?? 0
+    player.duration = currentTrack()?.duration ?? 0
+    player.radio = saved.radio ?? null
+    setCurrent(currentTrack()?.id ?? null)
+  } catch { /* file illisible : on repart de zéro */ }
+}
+
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession
+  ms.setActionHandler('play', toggle)
+  ms.setActionHandler('pause', toggle)
+  ms.setActionHandler('previoustrack', previous)
+  ms.setActionHandler('nexttrack', next)
+  ms.setActionHandler('seekto', e => { if (e.seekTime != null) seek(e.seekTime) })
+}

@@ -1,0 +1,11 @@
+.git
+.github
+.gradle
+.kotlin
+.idea
+**/build
+app
+local.properties
+*.jks
+web/node_modules
+web/dist

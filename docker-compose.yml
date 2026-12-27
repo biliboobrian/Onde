@@ -1,0 +1,21 @@
+services:
+  onde:
+    # Image publiée par la CI ; sans ONDE_IMAGE, « docker compose up -d --build » la construit sur place.
+    image: ${ONDE_IMAGE:-onde-web:local}
+    build: .
+    restart: unless-stopped
+    environment:
+      # Lien du premier compte (administrateur) : http://serveur:8080/#/inscription/<jeton>
+      # Sans jeton, le serveur en tire un au hasard et l'écrit dans ses journaux au premier démarrage.
+      ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
+      # Taille du cache audio commun à tous les comptes, en Mo.
+      CACHE_LIMIT_MB: ${CACHE_LIMIT_MB:-20000}
+      # Fuseau horaire : le mix du jour se prépare entre 3 h et 5 h, heure locale.
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - onde-data:/data   # comptes, bibliothèques (SQLite), cache audio et pochettes
+    ports:
+      - "${PORT:-8080}:8000"
+
+volumes:
+  onde-data:

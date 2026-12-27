@@ -1,0 +1,129 @@
+<script lang="ts">
+  import { get, type Track } from '../lib/api'
+  import { cached } from '../lib/cache.svelte'
+  import { playPlaylist, ui } from '../lib/nav.svelte'
+  import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, toggle } from '../lib/player.svelte'
+  import { app, attempt, toast, toggleLike } from '../lib/store.svelte'
+  import { listen, voiceAvailable } from '../lib/voice'
+  import Cover from '../ui/Cover.svelte'
+  import Icon from '../ui/Icon.svelte'
+
+  // Mode voiture : de très grandes cibles, aucune liste à faire défiler, l'écran reste allumé.
+  let page = $state<'home' | 'playing' | 'playlists' | 'radios'>(currentTrack() ? 'playing' : 'home')
+  let offset = $state(0)
+  let height = $state(window.innerHeight)
+  let listening = $state(false)
+  const t = $derived(currentTrack())
+  const perPage = $derived(Math.max(2, Math.floor((height - 190) / 92)))
+  const rows = $derived(page === 'playlists' ? app.playlists.filter(p => p.id !== app.mixId && p.count > 0).map(p => ({ label: p.name, detail: `${p.count} titres`, run: () => playPlaylist(p.id, true) }))
+    : app.moods.map(m => ({ label: m.name, detail: 'Radio', run: () => radioForStyle(m.name, m.seeds) })))
+
+  $effect(() => {
+    let lock: any = null
+    const hold = () => { (navigator as any).wakeLock?.request('screen').then((l: any) => { lock = l }).catch(() => {}) }
+    hold()
+    const again = () => { if (!document.hidden) hold() }
+    document.addEventListener('visibilitychange', again)
+    return () => { document.removeEventListener('visibilitychange', again); lock?.release?.() }
+  })
+
+  const open = (p: typeof page) => { page = p; offset = 0 }
+  async function start(action: () => unknown) { await action(); if (currentTrack()) open('playing') }
+  async function voice() {
+    listening = true
+    const heard = await attempt(listen)
+    listening = false
+    if (heard) { toast(`« ${heard} »`); start(() => radioForQuery(heard)) }
+  }
+  async function tracks(path: string, keep: (t: Track) => boolean, empty: string) {
+    const list = (await attempt(() => get<Track[]>(path)))?.filter(keep) ?? []
+    if (list.length === 0) toast(empty); else play(list, 0, { shuffle: true })
+  }
+</script>
+
+<svelte:window bind:innerHeight={height} />
+<div class="car">
+  <div class="row head">
+    {#if page === 'home'}
+      <button class="big-btn" aria-label="Quitter le mode voiture" onclick={() => { ui.car = false }}><Icon name="close" size={32} /></button>
+      <h1 class="grow">Mode voiture</h1>
+    {:else}
+      <button class="big-btn" aria-label="Accueil du mode voiture" onclick={() => open('home')}><Icon name="apps" size={32} /></button>
+      <h1 class="grow ellipsis">{page === 'playing' ? (player.radio ?? 'Lecture') : page === 'playlists' ? 'Playlists' : 'Radios'}</h1>
+    {/if}
+    {#if t && page !== 'playing'}<button class="big-btn lit" aria-label="Lecture en cours" onclick={() => open('playing')}><Icon name="bars" size={32} /></button>{/if}
+  </div>
+
+  {#if page === 'home'}
+    <div class="tiles">
+      <button class="tile accent" disabled={!voiceAvailable || listening || !app.online} onclick={voice}>
+        {#if listening}<span class="spinner"></span>{:else}<Icon name="mic" size={44} />{/if}<span>{listening ? 'J\'écoute…' : 'Dire un titre'}</span></button>
+      <button class="tile" disabled={app.mixId < 0} onclick={() => start(() => playPlaylist(app.mixId))}><Icon name="sparkle" size={44} /><span>Mix du jour</span></button>
+      <button class="tile" onclick={() => start(() => tracks('/api/liked', () => true, 'Aucun favori pour l\'instant'))}><Icon name="heart" size={44} /><span>Favoris</span></button>
+      <button class="tile" onclick={() => open('playlists')}><Icon name="queue" size={44} /><span>Playlists</span></button>
+      <button class="tile" disabled={!app.online} onclick={() => open('radios')}><Icon name="radio" size={44} /><span>Radios</span></button>
+      <button class="tile" onclick={() => start(() => tracks('/api/library', x => cached.has(x.id), 'Aucun titre sur cet appareil'))}><Icon name="downloaded" size={44} /><span>Hors ligne</span></button>
+    </div>
+  {:else if page === 'playing'}
+    {#if t}
+      <div class="now">
+        <div class="art"><Cover src={t.cover} /></div>
+        <div class="side">
+          <div>
+            <p class="two-lines" style="font-size: 30px; font-weight: 700">{t.title}</p>
+            <p class="muted ellipsis" style="font-size: 22px">{t.artist}</p>
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <button class="big-btn" aria-label="Titre précédent" onclick={previous}><Icon name="previous" size={52} /></button>
+            <button class="big-btn play" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>
+              {#if player.loading}<span class="spinner"></span>{:else}<Icon name={player.playing ? 'pause' : 'play'} size={60} />{/if}</button>
+            <button class="big-btn" aria-label="Titre suivant" onclick={next}><Icon name="next" size={52} /></button>
+            <button class="big-btn" aria-label="Favori" aria-pressed={app.liked.has(t.id)} style:color={app.liked.has(t.id) ? 'var(--primary)' : null} onclick={() => toggleLike(t)}>
+              <Icon name="heart" size={40} filled={app.liked.has(t.id)} /></button>
+          </div>
+        </div>
+      </div>
+    {:else}
+      <div class="message"><p class="muted" style="font-size: 22px">Rien en lecture</p></div>
+    {/if}
+  {:else}
+    <div class="list">
+      {#each rows.slice(offset, offset + perPage) as r (r.label)}
+        <button class="line" disabled={player.radioLoading} onclick={() => start(r.run)}>
+          <span class="grow ellipsis">{r.label}</span><span class="muted" style="font-size: 18px">{r.detail}</span></button>
+      {:else}
+        <div class="message"><p class="muted" style="font-size: 22px">Rien à afficher</p></div>
+      {/each}
+    </div>
+    <div class="row" style="justify-content: space-between">
+      <button class="big-btn wide" disabled={offset === 0} onclick={() => { offset = Math.max(0, offset - perPage) }}><Icon name="up" size={36} /></button>
+      <span class="muted">{Math.floor(offset / perPage) + 1} / {Math.max(1, Math.ceil(rows.length / perPage))}{player.radioLoading ? ' · recherche…' : ''}</span>
+      <button class="big-btn wide" disabled={offset + perPage >= rows.length} onclick={() => { offset += perPage }}><Icon name="down" size={36} /></button>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .car { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; flex-direction: column; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
+  .head h1 { font-size: 26px; }
+  .big-btn { min-width: 76px; height: 76px; border-radius: 24px; display: flex; align-items: center; justify-content: center; background: var(--surface2); flex: none; }
+  .big-btn.wide { width: 120px; }
+  .big-btn.lit { background: var(--container); color: var(--primary); }
+  .big-btn.play { width: 108px; height: 108px; border-radius: 36px; background: var(--primary); color: var(--on-primary); }
+  .tiles { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); grid-auto-rows: 1fr; gap: 12px; min-height: 0; }
+  .tile { border-radius: 28px; background: var(--surface2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 22px; font-weight: 600; }
+  .tile.accent { background: var(--primary); color: var(--on-primary); }
+  .now { flex: 1; display: flex; flex-direction: column; gap: 20px; min-height: 0; justify-content: space-evenly; }
+  .art { align-self: center; width: min(70vw, 38dvh); display: flex; }
+  .art :global(.cover) { width: 100%; border-radius: 24px; }
+  .side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .list { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .line { height: 80px; flex: none; border-radius: 24px; background: var(--surface2); display: flex; align-items: center; gap: 16px; padding: 0 28px; font-size: 24px; font-weight: 600; }
+  @media (orientation: landscape) {
+    .tiles { grid-template-columns: repeat(3, 1fr); }
+    .now { flex-direction: row; align-items: center; }
+    .art { width: min(40vw, 62dvh); }
+    .side { flex: 1; }
+  }
+</style>

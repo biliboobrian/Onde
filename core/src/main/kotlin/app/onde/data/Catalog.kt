@@ -13,14 +13,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Catalog(
     private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp,
-    private val settings: Settings,
+    private val settings: Providers,
 ) {
     private enum class Source { YouTube, SoundCloud, Audiomack, Bandcamp }
 
-    private val useYouTube get() = settings.youtube.value
-    private val useSoundCloud get() = settings.soundcloud.value
-    private val useAudiomack get() = settings.audiomack.value
-    private val useBandcamp get() = settings.bandcamp.value
+    private val useYouTube get() = settings.youtube
+    private val useSoundCloud get() = settings.soundcloud
+    private val useAudiomack get() = settings.audiomack
+    private val useBandcamp get() = settings.bandcamp
 
     /**
      * Résultats des fournisseurs, entrelacés : le premier de chacun, puis le deuxième, etc. Les concerts et

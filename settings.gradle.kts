@@ -8,4 +8,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Onde"
-include(":app")
+include(":core", ":server")
+// L'image Docker du serveur se construit sans le SDK Android.
+if (System.getenv("ONDE_SERVER_ONLY") == null) include(":app")

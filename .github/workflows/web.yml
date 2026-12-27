@@ -1,0 +1,37 @@
+name: Image web
+
+# Onde web a ses propres étiquettes, pour ne pas publier une version de l'app Android à chaque fois.
+on:
+  push:
+    tags: ["web-v*"]
+  # Lancement manuel : construit l'image sans la publier.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construire l'image
+        run: docker build -t onde-web .
+
+      - name: Publier sur ghcr.io
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${REPOSITORY,,}-web"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for tag in "${REF_NAME#web-v}" latest; do
+            docker tag onde-web "$image:$tag"
+            docker push "$image:$tag"
+          done

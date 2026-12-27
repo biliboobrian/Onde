@@ -51,8 +51,7 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
-    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation(project(":core"))
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")

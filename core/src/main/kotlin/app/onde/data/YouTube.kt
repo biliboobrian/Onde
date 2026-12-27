@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -125,8 +126,11 @@ class YouTube(private val http: OkHttpClient) {
         io { SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(name, listOf("music_artists"), "")) }
             .relatedItems.firstOrNull { artistKey(it.name) == artistKey(name) }?.thumbnails?.best()
 
-    /** URL du flux audio (bloquant). [itag] impose le format déjà entamé dans le cache. */
-    fun audio(id: String, itag: Int?, highQuality: Boolean): AudioSource {
+    /**
+     * URL du flux audio (bloquant). [itag] impose le format déjà entamé dans le cache. [mp4] écarte l'Opus,
+     * que tous les navigateurs ne lisent pas.
+     */
+    fun audio(id: String, itag: Int?, highQuality: Boolean, mp4: Boolean = false): AudioSource {
         sources[id]?.let {
             if (it.expiresAt > System.currentTimeMillis() && (itag == null || it.itag == itag)) return it
         }
@@ -134,7 +138,7 @@ class YouTube(private val http: OkHttpClient) {
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         if (streams.isEmpty()) throw IOException("Aucun flux audio pour ce titre")
         val original = streams.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }
-            .ifEmpty { streams }
+            .ifEmpty { streams }.let { all -> if (mp4) all.filter { it.format == MediaFormat.M4A }.ifEmpty { all } else all }
         val stream = when {
             itag != null -> original.firstOrNull { it.itag == itag } ?: throw FormatGoneException()
             highQuality -> original.maxBy { it.averageBitrate }

@@ -1,0 +1,109 @@
+package app.onde.server
+
+import app.onde.data.Audiomack
+import app.onde.data.Bandcamp
+import app.onde.data.Catalog
+import app.onde.data.Imports
+import app.onde.data.Providers
+import app.onde.data.Radios
+import app.onde.data.SoundCloud
+import app.onde.data.YouTube
+import io.ktor.http.CacheControl
+import io.ktor.http.ContentType
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.http.content.staticFiles
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.compression.gzip
+import io.ktor.server.plugins.compression.matchContentType
+import io.ktor.server.plugins.compression.minimumSize
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import org.json.JSONObject
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/** Point d'accès unique aux composants du serveur. */
+class Onde(data: File, cacheLimitMb: Long, setupToken: String?) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    val db = Db(File(data.apply { mkdirs() }, "onde.db"))
+    val covers = File(data, "covers").apply { mkdirs() }
+
+    val youtube = YouTube(http)
+    val soundcloud = SoundCloud(http)
+    /** Clé et secret que le site d'Audiomack publie dans ses scripts, relus s'ils sont refusés. */
+    val audiomack = Audiomack(http, { meta("audiomackKey")?.let { key -> meta("audiomackSecret")?.let { key to it } } }, { setMeta("audiomackKey", it?.first); setMeta("audiomackSecret", it?.second) })
+    val bandcamp = Bandcamp(http)
+    val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp)
+    val audio = AudioStore(File(data, "audio"), db, http, cacheLimitMb * 1024 * 1024, youtube, soundcloud, audiomack, bandcamp, scope)
+    val auth = Auth(db, setupToken)
+    val jobs = Jobs(this)
+
+    private val catalogs = ConcurrentHashMap<Int, Catalog>()
+    private val notices = ConcurrentHashMap<Long, MutableList<String>>()
+
+    private fun meta(key: String) = db.query("SELECT value FROM meta WHERE key = ?", key) { it.getString(1) }.firstOrNull()
+    private fun setMeta(key: String, value: String?) {
+        if (value == null) db.update("DELETE FROM meta WHERE key = ?", key) else db.update("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", key, value)
+    }
+
+    fun settings(user: Long): JSONObject =
+        JSONObject(db.query("SELECT settings FROM users WHERE id = ?", user) { it.getString(1) }.firstOrNull() ?: "{}")
+
+    /** Fournisseurs que le compte a activés ; YouTube si tout est décoché. */
+    fun providers(user: Long): Providers = settings(user).let { s ->
+        val sc = s.optBoolean("soundcloud", true); val am = s.optBoolean("audiomack", false); val bc = s.optBoolean("bandcamp", false)
+        val yt = s.optBoolean("youtube", true) || !(sc || am || bc)
+        object : Providers {
+            override val youtube = yt; override val soundcloud = sc; override val audiomack = am; override val bandcamp = bc
+        }
+    }
+
+    /** Un catalogue par combinaison de fournisseurs, partagé entre les comptes qui ont fait le même choix. */
+    fun catalog(user: Long): Catalog = providers(user).let { p ->
+        val mask = (if (p.youtube) 1 else 0) or (if (p.soundcloud) 2 else 0) or (if (p.audiomack) 4 else 0) or (if (p.bandcamp) 8 else 0)
+        catalogs.getOrPut(mask) { Catalog(youtube, soundcloud, audiomack, bandcamp, p) }
+    }
+
+    fun radios(user: Long) = Radios(catalog(user)) { db.blockedKeys(user) }
+
+    /** Message bref, remis au compte à sa prochaine visite. */
+    fun notify(user: Long, text: String) { notices.getOrPut(user) { mutableListOf() }.let { synchronized(it) { it += text } } }
+    fun takeNotices(user: Long): List<String> = notices[user]?.let { synchronized(it) { it.toList().also { _ -> it.clear() } } }.orEmpty()
+}
+
+fun main() {
+    val env = System.getenv()
+    // Les fournisseurs répondent dans la langue demandée.
+    Locale.setDefault(Locale.forLanguageTag(env["ONDE_LOCALE"] ?: "fr-FR"))
+    val data = File(env["DATA_DIR"] ?: "data")
+    val static = File(env["STATIC_DIR"] ?: "web/dist")
+    val app = Onde(data, env["CACHE_LIMIT_MB"]?.toLongOrNull() ?: 20_000, env["ADMIN_SETUP_TOKEN"])
+    app.jobs.start()
+    val port = env["PORT"]?.toIntOrNull() ?: 8000
+    LoggerFactory.getLogger("onde").info("Onde écoute sur le port {} ; données dans {}", port, data.absolutePath)
+    embeddedServer(Netty, port = port, host = "0.0.0.0") {
+        install(Compression) {
+            gzip {
+                matchContentType(ContentType.Application.Json, ContentType.Text.Any, ContentType.Application.JavaScript, ContentType.Image.SVG)
+                minimumSize(1024)
+            }
+        }
+        routing {
+            api(app)
+            if (static.isDirectory) staticFiles("/", static) {
+                default("index.html")
+                // Les fichiers d'/assets portent une empreinte dans leur nom ; le reste (page, service worker) se revalide.
+                cacheControl { file -> listOf(if (file.parentFile.name == "assets") CacheControl.MaxAge(365 * 24 * 3600) else CacheControl.NoCache(null)) }
+            }
+        }
+    }.start(wait = true)
+}

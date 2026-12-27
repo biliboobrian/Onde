@@ -42,6 +42,12 @@ class Settings(context: Context) {
     val soundcloud = bool("soundcloud", true)
     val audiomack = bool("audiomack", false)
     val bandcamp = bool("bandcamp", false)
+    val providers = object : Providers {
+        override val youtube get() = this@Settings.youtube.value
+        override val soundcloud get() = this@Settings.soundcloud.value
+        override val audiomack get() = this@Settings.audiomack.value
+        override val bandcamp get() = this@Settings.bandcamp.value
+    }
     /** Clé et secret que le site d'Audiomack publie dans ses scripts, relus s'ils sont refusés. */
     var audiomackKeys: Pair<String, String>?
         get() = prefs.getString("audiomackKey", null)?.let { key -> prefs.getString("audiomackSecret", null)?.let { key to it } }

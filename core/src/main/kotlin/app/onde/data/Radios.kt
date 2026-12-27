@@ -8,11 +8,11 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
 
 /** Compose les radios en écartant les doublons et ce que l'utilisateur ne veut plus entendre. */
-class Radios(private val catalog: Catalog, private val library: LibraryDao) {
+class Radios(private val catalog: Catalog, private val blockedKeys: suspend () -> List<String>) {
 
     /** Titres similaires à [track], sans les morceaux dont la clé est dans [known]. */
     suspend fun similar(track: Track, known: Set<String> = emptySet()): List<Track> {
-        val blocked = library.blockedKeys().toSet()
+        val blocked = blockedKeys().toSet()
         return catalog.radio(track).filter { !it.isBlocked(blocked) && it.id != track.id && it.key !in known }.distinctBy { it.key }
     }
 
@@ -24,7 +24,7 @@ class Radios(private val catalog: Catalog, private val library: LibraryDao) {
 
     /** Radio d'un style : trois morceaux tirés au hasard parmi [queries], pour varier à chaque lancement. */
     suspend fun forStyle(queries: List<String>): List<Track> = coroutineScope {
-        val blocked = library.blockedKeys().toSet()
+        val blocked = blockedKeys().toSet()
         val seeds = queries.shuffled().take(3).mapIndexed { i, q ->
             async {
                 attempt {
@@ -78,11 +78,11 @@ class Radios(private val catalog: Catalog, private val library: LibraryDao) {
 
     /** Remplace les clips de [tracks], l'un après l'autre, sauf ceux dont l'identifiant est dans [keep]. */
     suspend fun audioVersions(tracks: List<Track>, keep: Set<String>): List<Track> {
-        val blocked = library.blockedKeys().toSet()
+        val blocked = blockedKeys().toSet()
         return tracks.map { if (it.id in keep) it else audioVersion(it) }.filter { !it.isBlocked(blocked) }.distinctBy { it.key }
     }
 
-    suspend fun isBlocked(track: Track) = track.isBlocked(library.blockedKeys().toSet())
+    suspend fun isBlocked(track: Track) = track.isBlocked(blockedKeys().toSet())
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
         try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }

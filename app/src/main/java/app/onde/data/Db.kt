@@ -5,22 +5,6 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "tracks")
-data class Track(
-    @PrimaryKey val id: String,
-    val title: String,
-    val artist: String,
-    /** Durée en secondes, 0 si inconnue. */
-    val duration: Int,
-    val cover: String,
-    val likedAt: Long = 0,
-    val offline: Boolean = false,
-    val playedAt: Long = 0,
-    val plays: Int = 0,
-    /** Volume perçu en LUFS, mesuré une fois le titre en cache. */
-    val loudness: Float? = null,
-)
-
 /** Titre ou artiste à ne plus proposer dans les radios ; voir [blockedTrackKey] et [blockedArtistKey]. */
 @Entity(tableName = "blocked")
 data class Blocked(@PrimaryKey val key: String, val label: String, val createdAt: Long = System.currentTimeMillis())

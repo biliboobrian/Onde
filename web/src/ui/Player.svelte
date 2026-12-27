@@ -1,0 +1,93 @@
+<script lang="ts">
+  import { formatTime, sourceName } from '../lib/api'
+  import { cached } from '../lib/cache.svelte'
+  import { closePlayer, openArtist, ui } from '../lib/nav.svelte'
+  import { currentTrack, cycleRepeat, next, player, previous, seek, startRadio, toggle, toggleShuffle } from '../lib/player.svelte'
+  import { app, toggleLike } from '../lib/store.svelte'
+  import Cover from './Cover.svelte'
+  import Icon from './Icon.svelte'
+
+  /** Plein écran sur téléphone ; colonne fixe à droite sur grand écran. */
+  let { full = false }: { full?: boolean } = $props()
+  const t = $derived(currentTrack())
+  let dragging = $state<number | null>(null)
+  const position = $derived(dragging ?? player.position)
+  const upcoming = $derived(player.queue[player.index + 1]?.track)
+</script>
+
+{#if t}
+  <div class="player" class:full>
+    <div class="row top">
+      {#if full}<button class="icon-btn" aria-label="Fermer le lecteur" onclick={closePlayer}><Icon name="down" /></button>{/if}
+      <span class="grow muted small ellipsis" style:text-align={full ? 'center' : null}>{player.radio ?? 'Lecture en cours'}</span>
+      <button class="icon-btn" aria-label="Actions pour ce titre" onclick={() => { ui.sheet = { kind: 'track', track: t } }}><Icon name="more" /></button>
+    </div>
+
+    <div class="art"><Cover src={t.cover} /></div>
+
+    <div class="row">
+      <span class="grow">
+        <span class="title two-lines">{t.title}</span>
+        <button class="muted ellipsis" style="display: block; max-width: 100%" onclick={() => openArtist(t.artist)}>{t.artist}</button>
+      </span>
+      <button class="icon-btn" aria-label={app.liked.has(t.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={app.liked.has(t.id)}
+        style:color={app.liked.has(t.id) ? 'var(--primary)' : null} onclick={() => toggleLike(t)}>
+        <Icon name="heart" filled={app.liked.has(t.id)} />
+      </button>
+    </div>
+
+    <div>
+      <input type="range" aria-label="Position dans le titre" min="0" max={Math.max(1, player.duration)} step="1" value={position}
+        style="--fill: {(position / Math.max(1, player.duration)) * 100}%"
+        oninput={e => { dragging = Number(e.currentTarget.value) }}
+        onchange={e => { seek(Number(e.currentTarget.value)); dragging = null }} />
+      <div class="row muted small" style="justify-content: space-between">
+        <span>{formatTime(position)}</span>
+        <span>{sourceName(t.id)}{cached.has(t.id) ? ' · sur l\'appareil' : ''}</span>
+        <span>{formatTime(player.duration)}</span>
+      </div>
+    </div>
+
+    <div class="row controls">
+      <button class="icon-btn" aria-label="Lecture aléatoire" aria-pressed={player.shuffled} class:lit={player.shuffled} onclick={toggleShuffle}><Icon name="shuffle" /></button>
+      <button class="icon-btn big" aria-label="Titre précédent" onclick={previous}><Icon name="previous" size={36} /></button>
+      <button class="icon-btn filled play" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>
+        {#if player.loading}<span class="spinner" style="border-top-color: var(--on-primary); border-color: transparent; border-top-color: var(--on-primary)"></span>
+        {:else}<Icon name={player.playing ? 'pause' : 'play'} size={36} />{/if}
+      </button>
+      <button class="icon-btn big" aria-label="Titre suivant" onclick={next}><Icon name="next" size={36} /></button>
+      <button class="icon-btn" aria-label="Répétition" aria-pressed={player.repeat > 0} class:lit={player.repeat > 0} onclick={cycleRepeat}><Icon name={player.repeat === 2 ? 'repeatOne' : 'repeat'} /></button>
+    </div>
+
+    <div class="row controls">
+      <button class="icon-btn" aria-label="Minuteur de sommeil" class:lit={player.sleep !== null} onclick={() => { ui.sheet = { kind: 'sleep' } }}><Icon name="timer" /></button>
+      <button class="icon-btn" aria-label="Égaliseur" class:lit={app.settings.equalizer} onclick={() => { ui.sheet = { kind: 'eq' } }}><Icon name="eq" /></button>
+      <button class="icon-btn" aria-label="Lancer une radio à partir de ce titre" onclick={() => startRadio(t)}><Icon name="radio" /></button>
+      <button class="icon-btn" aria-label="Ajouter à une playlist" onclick={() => { ui.sheet = { kind: 'pick', tracks: [t] } }}><Icon name="playlistAdd" /></button>
+      <button class="icon-btn" aria-label="File d'attente" onclick={() => { ui.sheet = { kind: 'queue' } }}><Icon name="queue" /></button>
+    </div>
+
+    {#if upcoming}
+      <button class="row next" onclick={() => { ui.sheet = { kind: 'queue' } }}>
+        <span class="muted small" style="flex: none">À suivre</span>
+        <span class="grow small ellipsis">{upcoming.title} · {upcoming.artist}</span>
+        <Icon name="up" size={18} />
+      </button>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .player { display: flex; flex-direction: column; gap: 16px; padding: 12px 24px 24px; height: 100%; overflow-y: auto; background: var(--surface); }
+  .player.full { position: fixed; inset: 0; z-index: 20; padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    background: linear-gradient(var(--container), var(--bg) 70%); justify-content: space-between; }
+  .top { margin-inline: -12px; min-height: 44px; }
+  .art { align-self: center; width: min(100%, 46dvh); display: flex; }
+  .art :global(.cover) { width: 100%; border-radius: 20px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.35); }
+  .title { font-size: 22px; font-weight: 700; }
+  .controls { justify-content: space-between; }
+  .play { width: 72px; height: 72px; }
+  .big { width: 56px; height: 56px; }
+  .lit { color: var(--primary); background: var(--container); }
+  .next { padding: 12px 16px; border-radius: 12px; background: var(--surface2); }
+</style>

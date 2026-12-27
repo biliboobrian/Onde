@@ -1,4 +1,4 @@
-package app.onde.ui
+package app.onde.data
 
 /** Un style est décrit par des morceaux emblématiques : bien plus fiable que de chercher « techno » ou « années 40 ». */
 class Mood(val name: String, val hue: Float, seeds: String) { val seeds = seeds.split('|') }
