@@ -2,6 +2,12 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.16
+
+- Mode voiture : le bouton voiture en haut de l'accueil ouvre un écran pensé pour le téléphone sur son support, avec de très grandes commandes de lecture
+- Six raccourcis à un appui : dire un titre, mix du jour, favoris, playlists, radios et titres hors ligne
+- Playlists et radios s'y parcourent par pages, sans défilement, et l'écran reste allumé
+
 ## 1.0.15
 
 - Bandcamp rejoint les fournisseurs, à activer dans Réglages › Fournisseurs : recherche de titres et d'albums, lecture, cache et hors-ligne

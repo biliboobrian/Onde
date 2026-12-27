@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -133,6 +134,7 @@ private fun App() {
                     LaunchedEffect(layout.panel) { if (layout.panel) progress.snapTo(0f) }
 
                     val scope = rememberCoroutineScope()
+                    var car by rememberSaveable { mutableStateOf(false) }
                     sheets.openArtist = { name ->
                         scope.launch { progress.animateTo(0f) }
                         nav.navigate("artist/${Uri.encode(name)}") { launchSingleTop = true }
@@ -156,7 +158,7 @@ private fun App() {
                             Box(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
                                 NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
                                     val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
-                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, openPlaylist) { nav.navigateRoot(Root.Library) } }
+                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, { car = true }, openPlaylist) { nav.navigateRoot(Root.Library) } }
                                     composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
                                     composable(Root.Library.route) { LibraryScreen(openPlaylist) }
                                     composable("artist/{name}") { entry ->
@@ -197,6 +199,8 @@ private fun App() {
                             }
                             if (layout.panel && player.track != null) OndeTheme(seed) { PlayerPanel(Modifier.width(Layout.Panel).fillMaxHeight().focusGroup()) }
                         }
+                        // Par-dessus tout le reste, aux couleurs de la pochette comme le lecteur.
+                        if (car) OndeTheme(seed) { CarScreen { car = false } }
                         SheetHost(sheets)
                         ImportDialog { id ->
                             scope.launch { progress.animateTo(0f) }

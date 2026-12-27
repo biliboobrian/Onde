@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: () -> Unit) {
+fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: () -> Unit) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val history by remember { app.library.history(30) }.collectAsStateWithLifecycle(emptyList())
@@ -58,6 +58,8 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
         item {
             ScreenTitle("Onde") {
                 if (!network.online) Icon(Icons.Rounded.CloudOff, "Sans réseau", Modifier.padding(12.dp), MaterialTheme.colorScheme.primary)
+                // Une télévision ne roule pas.
+                if (!tv) IconButton(onCar) { Icon(Icons.Rounded.DirectionsCar, "Mode voiture") }
                 FilledTonalIconButton(onSettings) { Icon(Icons.Rounded.Settings, "Réglages") }
             }
         }
@@ -75,7 +77,7 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (preparing) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-                    else Icon(Icons.Rounded.DirectionsCar, null, Modifier.size(28.dp))
+                    else Icon(Icons.Rounded.Route, null, Modifier.size(28.dp))
                     Column(Modifier.padding(start = 16.dp)) {
                         Text("Préparer un trajet", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(if (preparing) "Choix des titres en cours…" else "Des heures de musique, sans réseau", Modifier.alpha(0.75f),
