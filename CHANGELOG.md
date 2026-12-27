@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.14
+
+- Audiomack rejoint les fournisseurs, à activer dans Réglages › Fournisseurs : recherche de titres, d'albums et de playlists, lecture, cache et hors-ligne
+- Les playlists et albums Audiomack s'ouvrent et s'importent par leur lien
+
 ## 1.0.13
 
 - Toucher le titre en cours dans une liste ouvre l'écran de lecture au lieu de le recommencer

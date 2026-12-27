@@ -12,7 +12,7 @@ import java.net.URLDecoder
 /** Titre décrit par un autre service, à retrouver sur YouTube. [duration] en secondes, 0 si inconnue. */
 data class SongRef(val title: String, val artist: String, val duration: Int)
 
-/** Playlist lue ailleurs : [tracks] si elle vient de YouTube ou de SoundCloud, [songs] sinon. */
+/** Playlist lue ailleurs : [tracks] si elle vient de YouTube, de SoundCloud ou d'Audiomack, [songs] sinon. */
 data class ImportedList(
     val name: String, val songs: List<SongRef> = emptyList(), val tracks: List<Track> = emptyList(), val truncated: Boolean = false,
 )
@@ -21,12 +21,13 @@ data class ImportedList(
 class ImportException(message: String) : IOException(message)
 
 /** Lit une playlist d'un autre service, à partir de son lien ou d'un fichier CSV. */
-class Imports(private val http: OkHttpClient, private val youtube: YouTube, private val soundcloud: SoundCloud) {
+class Imports(private val http: OkHttpClient, private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack) {
     suspend fun fromLink(text: String): ImportedList {
-        val link = findLink(text) ?: throw ImportException("Colle le lien d'une playlist Deezer, Spotify, YouTube ou SoundCloud")
+        val link = findLink(text) ?: throw ImportException("Colle le lien d'une playlist Deezer, Spotify, YouTube, SoundCloud ou Audiomack")
         val list = when (link) {
             is Link.YouTube -> youtube.playlist("https://www.youtube.com/playlist?list=${link.id}").let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.SoundCloud -> soundcloud.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
+            is Link.Audiomack -> audiomack.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.Short -> when (val target = expand(link.url)) {
                 is Link.Deezer -> deezer(target)
                 is Link.Spotify -> spotify(target)
@@ -83,6 +84,7 @@ sealed interface Link {
     data class Spotify(val kind: String, val id: String) : Link
     data class YouTube(val id: String) : Link
     data class SoundCloud(val url: String) : Link
+    data class Audiomack(val url: String) : Link
     data class Short(val url: String) : Link
     data object NotAPlaylist : Link
 }
@@ -91,8 +93,9 @@ private val deezerLink = Regex("https?://(?:www\\.)?deezer\\.com/(?:[a-z]{2}(?:-
 private val spotifyLink = Regex("https?://open\\.spotify\\.com/(?:intl-[a-z-]+/)?(?:embed/)?(playlist|album)/([A-Za-z0-9]{22})")
 private val youtubeLink = Regex("https?://(?:www\\.|m\\.|music\\.)?(?:youtube\\.com|youtu\\.be)/[^\\s\"]*?[?&]list=([\\w-]+)")
 private val soundcloudLink = Regex("https?://(?:www\\.|m\\.)?soundcloud\\.com/[\\w-]+/sets/[\\w-]+")
+private val audiomackLink = Regex("https?://(?:www\\.)?audiomack\\.com/[\\w-]+/(?:album|playlist)/[\\w-]+")
 private val shortLink = Regex("https?://(?:link\\.deezer\\.com|deezer\\.page\\.link|spotify\\.link|spotify\\.app\\.link)/[\\w/?=&%.-]+")
-private val knownSite = Regex("https?://(?:[a-z]+\\.)?(?:deezer\\.com|spotify\\.com|youtube\\.com|youtu\\.be|soundcloud\\.com)/", RegexOption.IGNORE_CASE)
+private val knownSite = Regex("https?://(?:[a-z]+\\.)?(?:deezer\\.com|spotify\\.com|youtube\\.com|youtu\\.be|soundcloud\\.com|audiomack\\.com)/", RegexOption.IGNORE_CASE)
 
 /** Trouve le lien dans un texte collé ou partagé, qui contient souvent une phrase autour. */
 fun findLink(text: String): Link? {
@@ -100,6 +103,7 @@ fun findLink(text: String): Link? {
     spotifyLink.find(text)?.let { return Link.Spotify(it.groupValues[1], it.groupValues[2]) }
     youtubeLink.find(text)?.let { return Link.YouTube(it.groupValues[1]) }
     soundcloudLink.find(text)?.let { return Link.SoundCloud(it.value) }
+    audiomackLink.find(text)?.let { return Link.Audiomack(it.value) }
     shortLink.find(text)?.let { return Link.Short(it.value) }
     return if (knownSite.containsMatchIn(text)) Link.NotAPlaylist else null
 }

@@ -9,11 +9,14 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Catalogue de l'app : réunit les fournisseurs activés dans les réglages. Désactiver un fournisseur l'écarte
  * des recherches et des radios ; ses titres déjà dans la bibliothèque restent lisibles, et leur radio se
- * poursuit chez l'autre fournisseur.
+ * poursuit chez les autres fournisseurs.
  */
-class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, private val settings: Settings) {
+class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val settings: Settings) {
+    private enum class Source { YouTube, SoundCloud, Audiomack }
+
     private val useYouTube get() = settings.youtube.value
     private val useSoundCloud get() = settings.soundcloud.value
+    private val useAudiomack get() = settings.audiomack.value
 
     /**
      * Résultats des fournisseurs, entrelacés : le premier de chacun, puis le deuxième, etc. Les concerts et
@@ -23,6 +26,7 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
         val found = all(
             on(useYouTube) { youtube.search(query, filter) },
             on(useSoundCloud && filter in SOUNDCLOUD_FILTERS) { soundcloud.search(query, filter) },
+            on(useAudiomack && filter in AUDIOMACK_FILTERS) { audiomack.search(query, filter) },
         )
         val live = wantsLive(query)
         return SearchResults(
@@ -36,36 +40,49 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
             .distinctBy { it.lowercase() }.take(10)
 
     suspend fun playlist(url: String): Pair<RemotePlaylist, List<Track>> =
-        if ("soundcloud.com/" in url) soundcloud.playlist(url) else youtube.playlist(url)
+        if ("soundcloud.com/" in url) soundcloud.playlist(url) else if ("audiomack.com/" in url) audiomack.playlist(url) else youtube.playlist(url)
 
     /**
-     * Titres similaires à [track], pris chez tous les fournisseurs et entrelacés. Chez l'autre fournisseur,
+     * Titres similaires à [track], pris chez tous les fournisseurs et entrelacés. Chez un autre fournisseur,
      * on part du titre qui lui ressemble le plus. Pas de concerts, sauf si [track] en est un.
+     *
+     * Audiomack ne donne que les autres titres du même artiste : il ne complète donc pas les radios parties
+     * d'ailleurs, mais les siennes se poursuivent chez YouTube et SoundCloud.
      */
     suspend fun radio(track: Track): List<Track> {
-        val here = isSoundCloud(track.id)
+        val here = sourceOf(track.id)
         val live = track.isLive()
-        return interleave(all(
-            on(enabled(here)) { similar(track.id) },
-            on(enabled(!here)) { twin(track, !here)?.let { similar(it) }.orEmpty() },
-        )).filter { live || !it.isLive() }
+        val elsewhere = listOf(Source.YouTube, Source.SoundCloud).filter { it != here }
+            .map { other -> on(enabled(other)) { twin(track, other)?.let { similar(it) }.orEmpty() } }
+        return interleave(all(on(enabled(here)) { similar(track.id) }, *elsewhere.toTypedArray())).filter { live || !it.isLive() }
     }
 
-    private fun enabled(soundcloud: Boolean) = if (soundcloud) useSoundCloud else useYouTube
+    private fun sourceOf(id: String) = if (isSoundCloud(id)) Source.SoundCloud else if (isAudiomack(id)) Source.Audiomack else Source.YouTube
 
-    private suspend fun similar(id: String) = if (isSoundCloud(id)) soundcloud.radio(id) else youtube.radio(id)
+    private fun enabled(source: Source) = when (source) {
+        Source.YouTube -> useYouTube
+        Source.SoundCloud -> useSoundCloud
+        Source.Audiomack -> useAudiomack
+    }
+
+    private suspend fun similar(id: String) = when (sourceOf(id)) {
+        Source.YouTube -> youtube.radio(id)
+        Source.SoundCloud -> soundcloud.radio(id)
+        Source.Audiomack -> audiomack.radio(id)
+    }
 
     /** Équivalents déjà cherchés ; chaîne vide quand il n'y en a pas. */
     private val twins = ConcurrentHashMap<String, String>()
 
-    /** Identifiant du titre le plus proche de [track] chez l'autre fournisseur : le même morceau si possible. */
-    private suspend fun twin(track: Track, onSoundCloud: Boolean): String? {
-        twins[track.id]?.let { return it.ifEmpty { null } }
+    /** Identifiant du titre le plus proche de [track] chez le fournisseur [other] : le même morceau si possible. */
+    private suspend fun twin(track: Track, other: Source): String? {
+        val known = "${track.id}>$other"
+        twins[known]?.let { return it.ifEmpty { null } }
         val query = track.audioQuery()
-        val found = (if (onSoundCloud) soundcloud.search(query, SearchFilter.Songs) else youtube.search(query, SearchFilter.Songs)).tracks
+        val found = (if (other == Source.SoundCloud) soundcloud.search(query, SearchFilter.Songs) else youtube.search(query, SearchFilter.Songs)).tracks
         val songs = found.filter { it.isSong() }
         val best = (songs.firstOrNull { it.key == track.key } ?: songs.firstOrNull())?.id
-        twins[track.id] = best.orEmpty()
+        twins[known] = best.orEmpty()
         return best
     }
 
@@ -86,11 +103,13 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
                 interleave(all(
                     on(useYouTube) { youtube.search(name, SearchFilter.Albums).playlists },
                     on(useSoundCloud) { soundcloud.search(name, SearchFilter.Playlists).playlists },
+                    on(useAudiomack) { audiomack.search(name, SearchFilter.Albums).playlists },
                 )).filter { mine(it.author) }
             }.orEmpty()
         }
         val picture = async {
             (if (useYouTube) optional { youtube.picture(name) } else null) ?: (if (useSoundCloud) optional { soundcloud.picture(name) } else null)
+                ?: (if (useAudiomack) optional { audiomack.picture(name) } else null)
         }
         val related = async {
             val top = songs.await().firstOrNull() ?: return@async emptyList()
@@ -115,9 +134,11 @@ class Catalog(private val youtube: YouTube, private val soundcloud: SoundCloud, 
 
     companion object {
         private val SOUNDCLOUD_FILTERS = setOf(SearchFilter.Songs, SearchFilter.Playlists)
+        private val AUDIOMACK_FILTERS = setOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists)
 
-        /** Onglets de recherche utiles : vidéos et albums n'existent que sur YouTube. */
-        fun filters(youtube: Boolean): List<SearchFilter> = if (youtube) SearchFilter.entries else SOUNDCLOUD_FILTERS.toList()
+        /** Onglets de recherche utiles : les vidéos n'existent que sur YouTube, les albums sur YouTube et Audiomack. */
+        fun filters(youtube: Boolean, audiomack: Boolean): List<SearchFilter> =
+            if (youtube) SearchFilter.entries else SearchFilter.entries.filter { it in if (audiomack) AUDIOMACK_FILTERS else SOUNDCLOUD_FILTERS }
     }
 }
 

@@ -2,6 +2,7 @@ package app.onde
 
 import android.app.Application
 import androidx.room.Room
+import app.onde.data.Audiomack
 import app.onde.data.AutoBackup
 import app.onde.data.Catalog
 import app.onde.data.Db
@@ -53,8 +54,9 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     lateinit var network: NetworkMonitor private set
     val youtube by lazy { YouTube(http) }
     val soundcloud by lazy { SoundCloud(http) }
-    val imports by lazy { Imports(http, youtube, soundcloud) }
-    val catalog by lazy { Catalog(youtube, soundcloud, settings) }
+    val audiomack by lazy { Audiomack(http, { settings.audiomackKeys }, { settings.audiomackKeys = it }) }
+    val imports by lazy { Imports(http, youtube, soundcloud, audiomack) }
+    val catalog by lazy { Catalog(youtube, soundcloud, audiomack, settings) }
     val radios by lazy { Radios(catalog, library) }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }

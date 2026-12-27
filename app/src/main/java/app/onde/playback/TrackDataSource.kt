@@ -10,6 +10,7 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import app.onde.OndeApp
 import app.onde.data.USER_AGENT
+import app.onde.data.isAudiomack
 import app.onde.data.isSoundCloud
 import okhttp3.Request
 import okhttp3.Response
@@ -23,7 +24,7 @@ import java.io.SequenceInputStream
  * Lit l'URI stable `onde://track/<id>` : l'URL réelle, qui expire, n'est demandée qu'au moment d'un accès réseau.
  * Un titre entièrement en cache se lit donc sans aucune requête.
  *
- * YouTube bride les longs téléchargements, d'où la lecture par morceaux. SoundCloud découpe lui-même
+ * YouTube bride les longs téléchargements, d'où la lecture par morceaux ; Audiomack se lit de la même façon. SoundCloud découpe lui-même
  * chaque titre en segments, lus ici l'un après l'autre comme un seul fichier.
  */
 @OptIn(UnstableApi::class)
@@ -68,8 +69,10 @@ class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
         val id = spec!!.uri.lastPathSegment!!
         if (isSoundCloud(id)) return openSegment(id)
         repeat(2) { attempt ->
+            val audiomack = isAudiomack(id)
             val source = try {
-                app.youtube.audio(id, app.cache.itagOf(id), app.settings.highQuality.value)
+                if (audiomack) app.audiomack.audio(id, app.cache.itagOf(id), app.settings.highQuality.value)
+                else app.youtube.audio(id, app.cache.itagOf(id), app.settings.highQuality.value)
             } catch (e: ExtractionException) {
                 throw IOException(e.message, e)
             }
@@ -89,8 +92,8 @@ class TrackDataSource(private val app: OndeApp) : BaseDataSource(true) {
             r.close()
             if (r.code == 416) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
             // URL expirée ou liée à une autre adresse IP (passage Wi-Fi → 4G) : on en redemande une.
-            app.youtube.forgetAudio(id)
-            if (attempt == 1) throw IOException("YouTube a répondu ${r.code}")
+            if (audiomack) app.audiomack.forgetAudio(id) else app.youtube.forgetAudio(id)
+            if (attempt == 1) throw IOException("${if (audiomack) "Audiomack" else "YouTube"} a répondu ${r.code}")
         }
     }
 

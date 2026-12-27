@@ -46,8 +46,9 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { ScreenTitle("Réglages", onBack) }
 
         item { Section("Fournisseurs") }
-        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud) }
-        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube) }
+        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud, s.audiomack) }
+        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube, s.audiomack) }
+        item { Provider("Audiomack", "Afrobeats, hip-hop et mixtapes", s.audiomack, s.youtube, s.soundcloud) }
 
         item { Section("Cache et trajets sans réseau") }
         item {
@@ -207,11 +208,11 @@ private fun Toggle(title: String, subtitle: String, pref: Pref<Boolean>) {
 
 /** Fournisseur de musique. Le dernier actif ne peut pas être désactivé. */
 @Composable
-private fun Provider(title: String, subtitle: String, pref: Pref<Boolean>, other: Pref<Boolean>) {
+private fun Provider(title: String, subtitle: String, pref: Pref<Boolean>, vararg others: Pref<Boolean>) {
     val app = LocalApp.current
     val on by pref.flow.collectAsStateWithLifecycle()
     val toggle: () -> Unit = {
-        if (on && !other.value) app.messages.tryEmit("Il faut garder au moins un fournisseur") else pref.value = !on
+        if (on && others.none { it.value }) app.messages.tryEmit("Il faut garder au moins un fournisseur") else pref.value = !on
     }
     Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Labels(title, subtitle, Modifier.weight(1f).padding(end = 16.dp))

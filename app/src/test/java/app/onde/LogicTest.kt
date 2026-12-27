@@ -5,6 +5,7 @@ import app.onde.data.Catalog
 import app.onde.data.SearchFilter
 import app.onde.data.interleave
 import app.onde.data.isSoundCloud
+import app.onde.data.isAudiomack
 import app.onde.data.isTrackId
 import app.onde.data.trackUrl
 import app.onde.data.Track
@@ -121,6 +122,8 @@ class LogicTest {
         assertTrue(isTrackId("dQw4w9WgXcQ"))
         assertTrue(isTrackId("sc:dj-kb:get-lucky-original-version"))
         assertFalse(isTrackId("sc:dj-kb"))
+        assertTrue(isTrackId("am:18375365:burna-boy:last-last-africa"))
+        assertFalse(isTrackId("am:burna-boy:last-last-africa"))
         assertFalse(isTrackId("sc:"))
         assertFalse(isTrackId("trop-court"))
         assertFalse(isTrackId(""))
@@ -181,7 +184,14 @@ class LogicTest {
         assertFalse(isSoundCloud("dQw4w9WgXcQ"))
         assertEquals("https://soundcloud.com/artiste/titre", trackUrl("sc:artiste:titre"))
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackUrl("dQw4w9WgXcQ"))
-        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false, audiomack = false))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists), Catalog.filters(youtube = false, audiomack = true))
+        assertEquals(SearchFilter.entries, Catalog.filters(youtube = true, audiomack = false))
+        assertTrue(isAudiomack("am:18375365:burna-boy:last-last-africa"))
+        assertFalse(isAudiomack("sc:artiste:titre"))
+        assertEquals("https://audiomack.com/burna-boy/song/last-last-africa", trackUrl("am:18375365:burna-boy:last-last-africa"))
+        assertEquals("Audiomack", sourceName("am:18375365:burna-boy:last-last-africa"))
+        assertEquals("Audiomack", sourceName("https://audiomack.com/burna-boy/album/love-damini"))
         assertEquals("SoundCloud", sourceName("sc:artiste:titre"))
         assertEquals("SoundCloud", sourceName("https://soundcloud.com/artiste/sets/album"))
         assertEquals("YouTube", sourceName("dQw4w9WgXcQ"))

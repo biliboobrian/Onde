@@ -4,8 +4,9 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Un identifiant de titre lisible : les 11 caractères d'une vidéo YouTube, ou « sc:artiste:titre » pour SoundCloud. */
-internal fun isTrackId(id: String) = Regex("[\\w-]{11}").matches(id) || Regex("sc:[^:\\s]+:[^:\\s]+").matches(id)
+/** Un identifiant de titre lisible : les 11 caractères d'une vidéo YouTube, « sc:artiste:titre » pour SoundCloud, ou « am:numéro:artiste:titre » pour Audiomack. */
+internal fun isTrackId(id: String) =
+    Regex("[\\w-]{11}").matches(id) || Regex("sc:[^:\\s]+:[^:\\s]+").matches(id) || Regex("am:\\d+:[^:\\s]+:[^:\\s]+").matches(id)
 
 /** Export et import de la bibliothèque dans un fichier JSON. Le mix du jour, [mixId], n'est pas exporté : il est refait chaque nuit. */
 class Backup(private val library: LibraryDao, private val mixId: Long) {

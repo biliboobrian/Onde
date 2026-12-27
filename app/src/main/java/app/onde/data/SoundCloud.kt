@@ -27,11 +27,13 @@ private const val PREFIX = "sc:"
 fun isSoundCloud(id: String) = id.startsWith(PREFIX)
 
 /** Nom du fournisseur d'un titre, ou d'une playlist d'après son adresse. */
-fun sourceName(id: String) = if (isSoundCloud(id) || "soundcloud.com/" in id) "SoundCloud" else "YouTube"
+fun sourceName(id: String) =
+    if (isSoundCloud(id) || "soundcloud.com/" in id) "SoundCloud" else if (isAudiomack(id) || "audiomack.com/" in id) "Audiomack" else "YouTube"
 
 /** Adresse publique d'un titre, pour le partager. */
 fun trackUrl(id: String) =
-    if (isSoundCloud(id)) "https://soundcloud.com/" + id.removePrefix(PREFIX).replace(':', '/') else YouTube.watchUrl(id)
+    if (isSoundCloud(id)) "https://soundcloud.com/" + id.removePrefix(PREFIX).replace(':', '/')
+    else if (isAudiomack(id)) audiomackUrl(id) else YouTube.watchUrl(id)
 
 /**
  * Titre SoundCloud vu comme un seul fichier MP4 : [header], puis les segments dont [urls] et [sizes] donnent

@@ -106,6 +106,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     val recent by app.settings.searches.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
     val youtube by app.settings.youtube.flow.collectAsStateWithLifecycle()
+    val audiomack by app.settings.audiomack.flow.collectAsStateWithLifecycle()
     val tv = LocalLayout.current.tv
     // À la télécommande, la sélection reste sur le champ : l'effacer la ferait sauter ailleurs.
     val stopEditing = { editing = false; keyboard?.hide(); if (!tv) focus.clearFocus() }
@@ -162,7 +163,7 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
             return@Column
         }
 
-        val filters = Catalog.filters(youtube)
+        val filters = remember(youtube, audiomack) { Catalog.filters(youtube, audiomack) }
         LaunchedEffect(filters) { if (model.filter !in filters) model.select(app, SearchFilter.Songs) }
         PillTabs(filters, model.filter, { it.label }) { model.select(app, it) }
         Spacer(Modifier.height(8.dp))
