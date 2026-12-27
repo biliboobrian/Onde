@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.12
+
+- Accueil : toucher une radio ne décale plus l'écran, et c'est bien la case touchée qui réagit
+- Listes de titres plus fluides pendant la lecture et les téléchargements, tri des grandes playlists plus rapide
+
 ## 1.0.11
 
 - Accueil : les radios par ambiance s'affichent sur trois colonnes sur téléphone

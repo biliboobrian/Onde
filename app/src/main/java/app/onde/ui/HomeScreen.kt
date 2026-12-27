@@ -61,7 +61,12 @@ fun HomeScreen(onSettings: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: ()
                 FilledTonalIconButton(onSettings) { Icon(Icons.Rounded.Settings, "Réglages") }
             }
         }
-        if (radioLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter)) }
+        // Toujours présente : une case qui apparaît au chargement décalerait toutes les suivantes sous le doigt.
+        item {
+            Box(Modifier.fillMaxWidth().height(4.dp).padding(horizontal = Gutter)) {
+                if (radioLoading) LinearProgressIndicator(Modifier.fillMaxSize())
+            }
+        }
         // Une télévision ne part pas en voyage.
         if (!tv) item {
             Surface(

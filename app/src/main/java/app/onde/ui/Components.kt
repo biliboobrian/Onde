@@ -142,12 +142,13 @@ fun TrackRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val app = LocalApp.current
-    val player by app.player.state.collectAsStateWithLifecycle()
-    val cache by app.cache.status.collectAsStateWithLifecycle()
+    val player = app.player.state.collectAsStateWithLifecycle()
+    val cache = app.cache.status.collectAsStateWithLifecycle()
     val pinned by app.cache.pinned.collectAsStateWithLifecycle()
     val network by app.network.flow.collectAsStateWithLifecycle()
-    val active = current ?: (player.track?.id == track.id)
-    val cached = track.id in cache.complete
+    // L'état du lecteur et du cache change sans cesse : la ligne ne se redessine que si sa propre réponse change.
+    val active by remember(track.id, current) { derivedStateOf { current ?: (player.value.track?.id == track.id) } }
+    val cached by remember(track.id) { derivedStateOf { track.id in cache.value.complete } }
     Row(
         modifier.fillMaxWidth()
             // À la télécommande : un appui long sur OK, ou la touche Menu, ouvre les options.

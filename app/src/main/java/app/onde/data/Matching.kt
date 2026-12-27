@@ -11,6 +11,11 @@ private val noise = Regex(
 )
 private val changes = Regex("\\b(remix|live|acoustic|acoustique|instrumental|karaoke|cover|sped|slowed|demo)\\b")
 private val featuring = Regex("\\s(feat\\.?|ft\\.?|featuring)\\s.*$")
+private val spaces = Regex("\\s+")
+private val channelSuffix = Regex("\\s*(VEVO|Official|Officiel)$")
+private val gluedWords = Regex("^(\\p{Lu}\\p{Ll}{4,}){2,}$")
+private val caseBoundary = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
+private val artistSeparators = Regex("\\s*[,;&]\\s*")
 
 private fun plain(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(accents, "")
 
@@ -20,10 +25,10 @@ fun artistKey(artist: String) = plain(artist).removeSuffix(" - topic").replace(s
 
 /** Nom d'artiste lisible à partir d'un nom de chaîne : « CaravanPalaceVEVO » devient « Caravan Palace ». */
 fun artistName(channel: String): String {
-    val name = channel.trim().replace(Regex("\\s*(VEVO|Official|Officiel)$"), "").ifEmpty { return channel }
+    val name = channel.trim().replace(channelSuffix, "").ifEmpty { return channel }
     // Les vrais noms en un mot (« OutKast », « deadmau5 ») ne sont pas touchés : seulement les chaînes nettoyées ou à longs mots collés.
-    val glued = ' ' !in name && (name != channel.trim() || Regex("^(\\p{Lu}\\p{Ll}{4,}){2,}$").matches(name))
-    return if (glued) name.replace(Regex("(?<=\\p{Ll})(?=\\p{Lu})"), " ") else name
+    val glued = ' ' !in name && (name != channel.trim() || gluedWords.matches(name))
+    return if (glued) name.replace(caseBoundary, " ") else name
 }
 
 /** Clé commune au clip et à la version album d'un même morceau ; un remix ou un live garde la sienne. */
@@ -91,7 +96,7 @@ private fun Track.readings(): List<Pair<String, String>> {
 fun Track.audioQuery(): String {
     val parts = title.split(dash, limit = 2)
     val name = parts.last().replace(brackets) { if (noise.containsMatchIn(plain(it.value))) " " else it.value }
-    return "${if (parts.size == 2) parts[0] else artistName(artist)} $name".replace(Regex("\\s+"), " ").trim()
+    return "${if (parts.size == 2) parts[0] else artistName(artist)} $name".replace(spaces, " ").trim()
 }
 
 /**
@@ -105,11 +110,11 @@ fun Track.audioVersionIn(songs: List<Track>): Track? {
         .minByOrNull { kotlin.math.abs(it.duration - duration) }
 }
 
-private fun SongRef.artists() = listOf(artist) + artist.split(Regex("\\s*[,;&]\\s*")).filter { it.isNotBlank() }
+private fun SongRef.artists() = listOf(artist) + artist.split(artistSeparators).filter { it.isNotBlank() }
 
 /** Recherche à faire pour un titre venu d'un autre service. */
 fun SongRef.searchText() = "${artists().getOrElse(1) { "" }} ${title.replace(brackets) { if (noise.containsMatchIn(plain(it.value))) " " else it.value }}"
-    .replace(Regex("\\s+"), " ").trim()
+    .replace(spaces, " ").trim()
 
 /** Titre réduit à l'essentiel, ou null si une mention le distingue (remix, live…). */
 private fun bareKey(title: String, artist: String): String? =
@@ -140,7 +145,8 @@ enum class TrackSort(val label: String) { Default("Ordre d'origine"), Title("Tit
 
 fun List<Track>.sortedBy(sort: TrackSort): List<Track> = when (sort) {
     TrackSort.Default -> this
-    TrackSort.Title -> sortedBy { plain(it.title) }
-    TrackSort.Artist -> sortedWith(compareBy({ plain(it.artist) }, { plain(it.title) }))
+    // Les clés sont calculées une fois par titre, et non à chaque comparaison du tri.
+    TrackSort.Title -> map { plain(it.title) to it }.sortedBy { it.first }.map { it.second }
+    TrackSort.Artist -> map { Triple(plain(it.artist), plain(it.title), it) }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
     TrackSort.Duration -> sortedBy { it.duration }
 }
