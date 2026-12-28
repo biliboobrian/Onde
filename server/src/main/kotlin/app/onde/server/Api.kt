@@ -124,6 +124,7 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Post, "/api/invites") { JSONObject().put("token", app.auth.newInvite(user)) }
     on(HttpMethod.Get, "/api/admin/users", Access.Admin) { app.auth.users() }
     on(HttpMethod.Delete, "/api/admin/users/{id}", Access.Admin) { app.auth.delete(user, path("id").toLong()) }
+    on(HttpMethod.Get, "/api/admin/invites", Access.Admin) { app.auth.invites(user, all = true) }
     on(HttpMethod.Post, "/api/admin/invites", Access.Admin) { JSONObject().put("token", app.auth.newInvite(user, admin = true)) }
     on(HttpMethod.Get, "/api/admin/cache", Access.Admin) { app.audio.stats().let { (count, bytes) -> JSONObject().put("tracks", count).put("bytes", bytes) } }
     on(HttpMethod.Get, "/api/admin/events", Access.Admin) {

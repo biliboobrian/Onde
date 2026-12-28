@@ -28,9 +28,10 @@ class Db(file: File) {
             s.execute("PRAGMA journal_mode = WAL")
             s.execute("PRAGMA foreign_keys = ON")
             SCHEMA.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(s::execute)
-            // Colonne ajoutée après coup : absente des bases créées avant les invitations d'administrateur.
-            if (!s.executeQuery("PRAGMA table_info(invites)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }.contains("admin"))
-                s.execute("ALTER TABLE invites ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+            // Colonnes ajoutées après coup : absentes des bases créées avant elles.
+            val columns = s.executeQuery("PRAGMA table_info(invites)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }
+            if ("admin" !in columns) s.execute("ALTER TABLE invites ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+            if ("token" !in columns) s.execute("ALTER TABLE invites ADD COLUMN token TEXT")
         }
     }
 
@@ -234,7 +235,7 @@ class Db(file: File) {
                 mix_id INTEGER NOT NULL DEFAULT -1, mix_at INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, creator INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                created INTEGER NOT NULL, expires INTEGER NOT NULL, used_by TEXT, admin INTEGER NOT NULL DEFAULT 0);
+                created INTEGER NOT NULL, expires INTEGER NOT NULL, used_by TEXT, admin INTEGER NOT NULL DEFAULT 0, token TEXT);
             CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, duration INTEGER NOT NULL, cover TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS user_tracks(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, track TEXT NOT NULL REFERENCES tracks(id),
                 liked_at INTEGER NOT NULL DEFAULT 0, offline INTEGER NOT NULL DEFAULT 0, played_at INTEGER NOT NULL DEFAULT 0, plays INTEGER NOT NULL DEFAULT 0,

@@ -19,7 +19,8 @@ class Fail(val status: HttpStatusCode, message: String) : Exception(message)
 
 /**
  * Comptes sur invitation. Session par cookie HttpOnly de 180 jours, prolongée à l'usage. Mots de passe hachés
- * (PBKDF2) ; jetons de session et d'invitation gardés en base sous forme d'empreinte.
+ * (PBKDF2) ; jetons de session gardés en base sous forme d'empreinte. Le jeton d'une invitation y reste en clair
+ * tant qu'elle n'a pas servi, pour que son lien puisse être recopié ; il est effacé à l'inscription.
  */
 class Auth(private val db: Db, setupToken: String?) {
     private val random = SecureRandom()
@@ -122,7 +123,7 @@ class Auth(private val db: Db, setupToken: String?) {
         if (db.query("SELECT 1 FROM users WHERE name = ?", name) { 1 }.isNotEmpty()) throw Fail(HttpStatusCode.Conflict, "Cet identifiant est déjà pris")
         val admin = state.getBoolean("admin")
         val id = db.insert("INSERT INTO users(name, pass, admin, created) VALUES (?, ?, ?, ?)", name, protect(password), admin, System.currentTimeMillis())
-        db.update("UPDATE invites SET used_by = ? WHERE hash = ?", name, hash(token))
+        db.update("UPDATE invites SET used_by = ?, token = NULL WHERE hash = ?", name, hash(token))
         open(call, id)
         db.event("register", name, if (admin) "Nouveau compte administrateur" else "Nouveau compte")
         User(id, name, admin)
@@ -144,15 +145,27 @@ class Auth(private val db: Db, setupToken: String?) {
     fun newInvite(user: User, admin: Boolean = false): String = token().also {
         if (admin && !user.admin) throw Fail(HttpStatusCode.Forbidden, "Réservé à l'administrateur")
         val now = System.currentTimeMillis()
-        db.update("INSERT INTO invites(hash, creator, created, expires, admin) VALUES (?, ?, ?, ?, ?)", hash(it), user.id, now, now + TimeUnit.DAYS.toMillis(30), admin)
+        db.update("INSERT INTO invites(hash, creator, created, expires, admin, token) VALUES (?, ?, ?, ?, ?, ?)", hash(it), user.id, now, now + TimeUnit.DAYS.toMillis(30), admin, it)
         db.event("invite", user.name, if (admin) "Invitation d'administrateur créée" else "Invitation créée")
     }
 
-    fun invites(user: User) = JSONArray(
-        db.query("SELECT created, expires, used_by, admin FROM invites WHERE creator = ? ORDER BY created DESC LIMIT 50", user.id) {
-            JSONObject().put("created", it.getLong(1)).put("expires", it.getLong(2)).put("usedBy", it.getString(3) ?: JSONObject.NULL).put("admin", it.getInt(4) != 0)
-        }
-    )
+    /**
+     * Invitations créées par [user], ou par tout le monde avec [all]. Le jeton n'est donné que si le lien peut
+     * encore servir ; les invitations créées avant qu'il soit gardé n'en ont pas.
+     */
+    fun invites(user: User, all: Boolean = false): JSONArray {
+        val now = System.currentTimeMillis()
+        return JSONArray(
+            db.query(
+                """SELECT i.rowid, i.created, i.expires, i.used_by, i.admin, i.token, u.name FROM invites i JOIN users u ON u.id = i.creator
+                   WHERE ? OR i.creator = ? ORDER BY i.created DESC LIMIT 100""", all, user.id,
+            ) {
+                val usable = it.getString(4) == null && it.getLong(3) > now
+                JSONObject().put("id", it.getLong(1)).put("created", it.getLong(2)).put("expires", it.getLong(3)).put("usedBy", it.getString(4) ?: JSONObject.NULL)
+                    .put("admin", it.getInt(5) != 0).put("token", it.getString(6)?.takeIf { _ -> usable } ?: JSONObject.NULL).put("creator", it.getString(7))
+            }
+        )
+    }
 
     fun users() = JSONArray(
         db.query("SELECT id, name, admin, created FROM users ORDER BY created") {

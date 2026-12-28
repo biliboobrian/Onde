@@ -110,6 +110,8 @@ h1, h2, h3, p { margin: 0; }
 .item:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .setting { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px var(--gutter); }
 .setting.off { opacity: 0.4; }
+.badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--surface2); font-size: 12px; font-weight: 600; vertical-align: 1px; }
+.badge.on { background: var(--primary); color: var(--on-primary); }
 .meter { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .meter.thin { height: 6px; border-radius: 3px; }
 .meter span { background: var(--primary); min-width: 0; }

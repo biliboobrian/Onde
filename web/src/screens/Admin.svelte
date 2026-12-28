@@ -3,6 +3,7 @@
   import { ui } from '../lib/nav.svelte'
   import { app, attempt, toast } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Invites from '../ui/Invites.svelte'
 
   /** Onglets des réglages réservés à l'administrateur. */
   let { tab }: { tab: 'utilisateurs' | 'historique' | 'disque' } = $props()
@@ -13,14 +14,7 @@
 
   // --- Utilisateurs ---
   let users = $state<(User & { created: number })[] | null>(null)
-  let adminLink = $state('')
   const loadUsers = () => get<NonNullable<typeof users>>('/api/admin/users').then(l => { users = l }).catch(e => { toast(e.message); users ??= [] })
-  async function inviteAdmin() {
-    const r = await attempt(() => post<{ token: string }>('/api/admin/invites'))
-    if (!r) return
-    adminLink = `${location.origin}/#/inscription/${r.token}`
-    try { await navigator.clipboard.writeText(adminLink); toast('Lien d\'invitation administrateur copié') } catch { /* le lien reste affiché */ }
-  }
   const removeUser = (u: User) => { ui.sheet = { kind: 'confirm', title: `Supprimer le compte de ${u.name} ?`, text: 'Sa bibliothèque, ses playlists et ses réglages seront effacés. Les titres du cache commun restent.', action: 'Supprimer',
     done: async () => { await attempt(() => del(`/api/admin/users/${u.id}`)); loadUsers() } } }
 
@@ -81,8 +75,6 @@
 </script>
 
 {#if tab === 'utilisateurs'}
-  <button class="item" onclick={inviteAdmin}><Icon name="link" /><span class="grow">Générer une invitation administrateur<span class="muted small" style="display: block">Lien à usage unique, valable 30 jours : le compte créé aura tous les droits sur ce serveur</span></span></button>
-  {#if adminLink}<p class="pad small" style="word-break: break-all; color: var(--primary); user-select: all">{adminLink}</p>{/if}
   <div class="label">Comptes{users ? ` (${users.length})` : ''}</div>
   {#if users === null}
     <span class="spinner center" style="display: block"></span>
@@ -92,6 +84,7 @@
         {#if u.id !== app.user?.id}<button class="icon-btn" aria-label="Supprimer le compte de {u.name}" onclick={() => removeUser(u)}><Icon name="trash" /></button>{/if}</div>
     {/each}
   {/if}
+  <Invites admin />
 {:else if tab === 'historique'}
   <div class="pills" style="padding-block: 8px">
     {#each filters as [types, label]}

@@ -4,6 +4,7 @@
   import { ui } from '../lib/nav.svelte'
   import { app, attempt, changed, device, loadState, logout, saveSetting, setDevice, toast, unblock } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Invites from '../ui/Invites.svelte'
   import Switch from '../ui/Switch.svelte'
   import Admin from './Admin.svelte'
 
@@ -26,20 +27,9 @@
   }
 
   // --- Compte ---
-  let invites = $state<{ created: number; expires: number; usedBy: string | null; admin: boolean }[]>([])
-  let inviteLink = $state('')
   let oldPassword = $state('')
   let newPassword = $state('')
   let changing = $state(false)
-  const loadInvites = () => get<typeof invites>('/api/invites').then(l => { invites = l }).catch(() => {})
-  loadInvites()
-  async function invite() {
-    const r = await attempt(() => post<{ token: string }>('/api/invites'))
-    if (!r) return
-    inviteLink = `${location.origin}/#/inscription/${r.token}`
-    try { await navigator.clipboard.writeText(inviteLink); toast('Lien d\'invitation copié') } catch { /* le lien reste affiché */ }
-    loadInvites()
-  }
   async function changePassword(e: Event) {
     e.preventDefault()
     if (await attempt(() => post('/api/auth/password', { old: oldPassword, new: newPassword }))) {
@@ -97,11 +87,7 @@
   {:else}
     <button class="item" onclick={() => { changing = true }}><Icon name="edit" /><span class="grow">Changer de mot de passe</span></button>
   {/if}
-  <button class="item" onclick={invite}><Icon name="link" /><span class="grow">Inviter quelqu'un<span class="muted small" style="display: block">Crée un lien d'inscription à usage unique, valable 30 jours</span></span></button>
-  {#if inviteLink}<p class="pad small" style="word-break: break-all; color: var(--primary); user-select: all">{inviteLink}</p>{/if}
-  {#each invites as i}
-    <p class="pad muted small">Invitation{i.admin ? ' administrateur' : ''} du {day(i.created)} · {i.usedBy ? `utilisée par ${i.usedBy}` : i.expires < Date.now() ? 'expirée' : `valable jusqu'au ${day(i.expires)}`}</p>
-  {/each}
+  <Invites />
 
   <div class="label">Fournisseurs</div>
   {#each providers as [key, label]}

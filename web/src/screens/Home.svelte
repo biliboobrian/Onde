@@ -2,6 +2,7 @@
   import { get, type Track } from '../lib/api'
   import { go, openPlayer, playFrom, playPlaylist, ui } from '../lib/nav.svelte'
   import { player, radioForStyle } from '../lib/player.svelte'
+  import { install, installApp } from '../lib/install.svelte'
   import { app } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
   import Media from '../ui/Media.svelte'
@@ -21,6 +22,7 @@
 <div class="screen">
   <div class="title-bar">
     <h1>{hello}{app.user ? `, ${app.user.name}` : ''}</h1>
+    {#if install.available}<button class="icon-btn" aria-label="Installer l'application" title="Installer l'application" onclick={installApp}><Icon name="install" /></button>{/if}
     <button class="icon-btn" aria-label="Mode voiture" onclick={() => { ui.car = true }}><Icon name="car" /></button>
     <button class="icon-btn" aria-label="Réglages" onclick={() => go('reglages')}><Icon name="settings" /></button>
   </div>
