@@ -81,6 +81,8 @@ h1, h2, h3, p { margin: 0; }
 .track.dim { opacity: 0.4; }
 .track .cover { width: 56px; }
 .track.active .name { color: var(--primary); font-weight: 700; }
+.track .mark { display: inline-block; vertical-align: -2px; margin-right: 2px; }
+.track .mark.on { color: var(--primary); }
 .badge { position: absolute; width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; }
 
 .shelf { display: flex; gap: 4px; overflow-x: auto; padding: 0 calc(var(--gutter) - 4px); scrollbar-width: none; }
@@ -109,7 +111,7 @@ h1, h2, h3, p { margin: 0; }
 .item { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 6px var(--gutter); }
 .item:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .setting { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px var(--gutter); }
-.setting.off { opacity: 0.4; }
+.setting.off, .setting .dim { opacity: 0.4; }
 .status-chip { white-space: nowrap; display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--surface2); font-size: 12px; font-weight: 600; vertical-align: 1px; }
 .status-chip.on { background: var(--primary); color: var(--on-primary); }
 .meter { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }

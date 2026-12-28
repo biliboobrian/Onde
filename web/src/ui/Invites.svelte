@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { get, post } from '../lib/api'
+  import { del, get, post } from '../lib/api'
+  import { ui } from '../lib/nav.svelte'
   import { attempt, toast } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
 
@@ -26,6 +27,9 @@
   async function copy(id: number, token: string, done: string) {
     try { await navigator.clipboard.writeText(link(token)); toast(done); shown = 0 } catch { shown = id /* à recopier à la main */ }
   }
+  const remove = (i: Invite) => { ui.sheet = { kind: 'confirm', title: 'Supprimer cette invitation ?', action: 'Supprimer',
+    text: status(i) === 'pending' ? 'Son lien ne fonctionnera plus. La personne qui l\'a reçu ne pourra pas s\'inscrire avec.' : i.usedBy ? `Elle disparaît de la liste. Le compte de ${i.usedBy} n'est pas touché.` : 'Elle disparaît de la liste.',
+    done: async () => { await attempt(() => del(`/api/invites/${i.id}`)); load() } } }
   async function create() {
     const r = await attempt(() => post<{ token: string }>(admin ? '/api/admin/invites' : '/api/invites'))
     if (!r) return
@@ -39,15 +43,16 @@
 
 {#snippet row(i: Invite)}
   {@const s = status(i)}
-  <div class="setting" class:off={s !== 'pending'}>
-    <Icon name={s === 'used' ? 'check' : s === 'expired' ? 'block' : 'link'} />
-    <span class="grow">
+  <div class="setting">
+    <span class:dim={s !== 'pending'} style="display: flex"><Icon name={s === 'used' ? 'check' : s === 'expired' ? 'block' : 'link'} /></span>
+    <span class="grow" class:dim={s !== 'pending'}>
       <span style="display: block">{i.admin ? 'Administrateur' : 'Membre'}
         <span class="status-chip" class:on={s === 'pending'}>{s === 'used' ? `Utilisée par ${i.usedBy}` : s === 'expired' ? 'Expirée' : 'En attente'}</span></span>
       <span class="muted small" style="display: block">Créée le {day(i.created)}{admin ? ` par ${i.creator}` : ''}{s === 'pending' ? ` · valable jusqu'au ${day(i.expires)}` : s === 'expired' ? ` · expirée le ${day(i.expires)}` : ''}</span>
       {#if shown === i.id && i.token}<span class="small" style="display: block; word-break: break-all; color: var(--primary); user-select: all">{link(i.token)}</span>{/if}
     </span>
     {#if i.token}<button class="btn text" aria-label="Copier le lien de l'invitation du {day(i.created)}" onclick={() => copy(i.id, i.token!, 'Lien d\'invitation copié')}><Icon name="copy" size={20} /> Copier le lien</button>{/if}
+    <button class="icon-btn" aria-label="Supprimer l'invitation du {day(i.created)}" title="Supprimer l'invitation" onclick={() => remove(i)}><Icon name="trash" /></button>
   </div>
 {/snippet}
 

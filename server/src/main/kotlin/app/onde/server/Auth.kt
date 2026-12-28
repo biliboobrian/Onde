@@ -167,6 +167,12 @@ class Auth(private val db: Db, setupToken: String?) {
         )
     }
 
+    /** Supprime une invitation : son lien ne fonctionne plus. Chacun les siennes, l'administrateur toutes. */
+    fun deleteInvite(user: User, id: Long) {
+        if (db.update("DELETE FROM invites WHERE rowid = ? AND (? OR creator = ?)", id, user.admin, user.id) == 0) throw Fail(HttpStatusCode.NotFound, "Invitation introuvable")
+        db.event("invite", user.name, "Invitation supprimée")
+    }
+
     fun users() = JSONArray(
         db.query("SELECT id, name, admin, created FROM users ORDER BY created") {
             JSONObject().put("id", it.getLong(1)).put("name", it.getString(2)).put("admin", it.getInt(3) != 0).put("created", it.getLong(4))

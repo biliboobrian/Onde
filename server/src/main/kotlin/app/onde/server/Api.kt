@@ -122,6 +122,7 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Post, "/api/auth/password") { body().let { app.auth.changePassword(user, it.getString("old"), it.getString("new")) } }
     on(HttpMethod.Get, "/api/invites") { app.auth.invites(user) }
     on(HttpMethod.Post, "/api/invites") { JSONObject().put("token", app.auth.newInvite(user)) }
+    on(HttpMethod.Delete, "/api/invites/{id}") { app.auth.deleteInvite(user, path("id").toLong()) }
     on(HttpMethod.Get, "/api/admin/users", Access.Admin) { app.auth.users() }
     on(HttpMethod.Delete, "/api/admin/users/{id}", Access.Admin) { app.auth.delete(user, path("id").toLong()) }
     on(HttpMethod.Get, "/api/admin/invites", Access.Admin) { app.auth.invites(user, all = true) }

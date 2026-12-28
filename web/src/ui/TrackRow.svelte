@@ -12,6 +12,8 @@
   const active = $derived(queueIndex === undefined ? currentTrack()?.id === track.id : queueIndex === player.index)
   // Sans réseau, seuls les titres déjà sur l'appareil peuvent jouer.
   const dim = $derived(!app.online && !cached.has(track.id))
+  const here = $derived(cached.has(track.id))
+  const pinned = $derived(app.pinned.has(track.id))
 </script>
 
 <div class="track" class:active class:dim>
@@ -19,14 +21,13 @@
     <Cover src={track.cover} playing={active ? player.playing : undefined} />
     <span class="grow">
       <span class="name ellipsis">{track.title}</span>
-      <span class="sub muted small ellipsis">{track.artist}{track.duration ? ` · ${formatTime(track.duration)}` : ''}</span>
+      <span class="sub muted small ellipsis">
+        {#if app.liked.has(track.id)}<span class="mark on" role="img" aria-label="Favori" title="Favori"><Icon name="heart" size={14} filled /></span>{/if}
+        {#if pinned}<span class="mark" class:on={here} role="img" aria-label={here ? 'Gardé hors-ligne' : 'Hors-ligne, en attente de téléchargement'} title={here ? 'Gardé hors-ligne sur cet appareil' : 'Hors-ligne : en attente de téléchargement'}><Icon name={here ? 'downloaded' : 'download'} size={14} /></span>
+        {:else if here}<span class="mark" role="img" aria-label="En cache" title="En cache sur cet appareil"><Icon name="bolt" size={14} /></span>{/if}
+        {track.artist}{track.duration ? ` · ${formatTime(track.duration)}` : ''}</span>
     </span>
   </button>
-  {#if app.pinned.has(track.id)}
-    <span class="muted" title={cached.has(track.id) ? 'Disponible hors-ligne' : 'En attente de téléchargement'} style:color={cached.has(track.id) ? 'var(--primary)' : null}>
-      <Icon name={cached.has(track.id) ? 'downloaded' : 'download'} size={18} />
-    </span>
-  {/if}
   {#if menu}
     <button class="icon-btn" aria-label="Actions pour {track.title}" onclick={() => { ui.sheet = { kind: 'track', track, playlist, queueIndex } }}><Icon name="more" /></button>
   {/if}
