@@ -7,9 +7,9 @@
   let name = $state('')
   let password = $state('')
   let busy = $state(false)
-  let invite = $state<{ valid: boolean; admin: boolean } | null>(null)
+  let invite = $state<{ valid: boolean; admin: boolean; first?: boolean } | null>(null)
   $effect(() => {
-    if (token) get<{ valid: boolean; admin: boolean }>(`/api/auth/invites/${encodeURIComponent(token)}`).then(i => { invite = i }).catch(() => { invite = { valid: false, admin: false } })
+    if (token) get<NonNullable<typeof invite>>(`/api/auth/invites/${encodeURIComponent(token)}`).then(i => { invite = i }).catch(() => { invite = { valid: false, admin: false } })
   })
 
   async function submit(e: Event) {
@@ -34,7 +34,7 @@
     <a class="btn tonal" href="/">Se connecter</a>
   {:else}
     <p class="muted" style="text-align: center">
-      {token ? (invite?.admin ? 'Crée le compte administrateur de ce serveur.' : 'Tu es invité : choisis ton nom et ton mot de passe.') : 'Connecte-toi pour retrouver ta musique.'}
+      {token ? (invite?.first ? 'Crée le compte administrateur de ce serveur.' : invite?.admin ? 'Tu es invité comme administrateur : choisis ton nom et ton mot de passe.' : 'Tu es invité : choisis ton nom et ton mot de passe.') : 'Connecte-toi pour retrouver ta musique.'}
     </p>
     <input class="field" bind:value={name} placeholder="Nom" autocomplete="username" autocapitalize="none" required />
     <input class="field" bind:value={password} type="password" placeholder={token ? 'Mot de passe (8 caractères au moins)' : 'Mot de passe'}

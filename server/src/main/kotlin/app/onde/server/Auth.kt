@@ -93,9 +93,11 @@ class Auth(private val db: Db, setupToken: String?) {
         }.firstOrNull()
         if (found == null || !matches(password, found.second)) {
             synchronized(recent) { recent += now }
+            db.event("login_failed", null, "Identifiant « ${name.trim().take(32)} » depuis $ip")
             throw Fail(HttpStatusCode.Unauthorized, "Identifiant ou mot de passe incorrect")
         }
         open(call, found.first.id)
+        db.event("login", found.first.name)
         return found.first
     }
 
@@ -104,11 +106,11 @@ class Auth(private val db: Db, setupToken: String?) {
         cookie(call, "", 0)
     }
 
-    /** État d'un lien d'inscription : valable ou non, et s'il crée l'administrateur. */
+    /** État d'un lien d'inscription : valable ou non, s'il crée un administrateur, et si c'est le premier compte. */
     fun invite(token: String): JSONObject {
         val first = noAccount() && MessageDigest.isEqual(token.toByteArray(), setup.toByteArray())
-        val valid = first || db.query("SELECT 1 FROM invites WHERE hash = ? AND used_by IS NULL AND expires > ?", hash(token), System.currentTimeMillis()) { 1 }.isNotEmpty()
-        return JSONObject().put("valid", valid).put("admin", first)
+        val admin = db.query("SELECT admin FROM invites WHERE hash = ? AND used_by IS NULL AND expires > ?", hash(token), System.currentTimeMillis()) { it.getInt(1) != 0 }.firstOrNull()
+        return JSONObject().put("valid", first || admin != null).put("admin", first || admin == true).put("first", first)
     }
 
     fun register(call: ApplicationCall, token: String, rawName: String, password: String): User = db.tx {
@@ -120,8 +122,9 @@ class Auth(private val db: Db, setupToken: String?) {
         if (db.query("SELECT 1 FROM users WHERE name = ?", name) { 1 }.isNotEmpty()) throw Fail(HttpStatusCode.Conflict, "Cet identifiant est déjà pris")
         val admin = state.getBoolean("admin")
         val id = db.insert("INSERT INTO users(name, pass, admin, created) VALUES (?, ?, ?, ?)", name, protect(password), admin, System.currentTimeMillis())
-        if (!admin) db.update("UPDATE invites SET used_by = ? WHERE hash = ?", name, hash(token))
+        db.update("UPDATE invites SET used_by = ? WHERE hash = ?", name, hash(token))
         open(call, id)
+        db.event("register", name, if (admin) "Nouveau compte administrateur" else "Nouveau compte")
         User(id, name, admin)
     }
 
@@ -134,17 +137,20 @@ class Auth(private val db: Db, setupToken: String?) {
         if (!matches(old, stored)) throw Fail(HttpStatusCode.Forbidden, "Mot de passe actuel incorrect")
         check(new)
         db.update("UPDATE users SET pass = ? WHERE id = ?", protect(new), user.id)
+        db.event("password", user.name, "Mot de passe changé")
     }
 
-    /** Nouveau lien d'invitation, à usage unique, valable 30 jours. */
-    fun newInvite(user: User): String = token().also {
+    /** Nouveau lien d'invitation, à usage unique, valable 30 jours. Avec [admin], le compte créé sera administrateur. */
+    fun newInvite(user: User, admin: Boolean = false): String = token().also {
+        if (admin && !user.admin) throw Fail(HttpStatusCode.Forbidden, "Réservé à l'administrateur")
         val now = System.currentTimeMillis()
-        db.update("INSERT INTO invites(hash, creator, created, expires) VALUES (?, ?, ?, ?)", hash(it), user.id, now, now + TimeUnit.DAYS.toMillis(30))
+        db.update("INSERT INTO invites(hash, creator, created, expires, admin) VALUES (?, ?, ?, ?, ?)", hash(it), user.id, now, now + TimeUnit.DAYS.toMillis(30), admin)
+        db.event("invite", user.name, if (admin) "Invitation d'administrateur créée" else "Invitation créée")
     }
 
     fun invites(user: User) = JSONArray(
-        db.query("SELECT created, expires, used_by FROM invites WHERE creator = ? ORDER BY created DESC LIMIT 50", user.id) {
-            JSONObject().put("created", it.getLong(1)).put("expires", it.getLong(2)).put("usedBy", it.getString(3) ?: JSONObject.NULL)
+        db.query("SELECT created, expires, used_by, admin FROM invites WHERE creator = ? ORDER BY created DESC LIMIT 50", user.id) {
+            JSONObject().put("created", it.getLong(1)).put("expires", it.getLong(2)).put("usedBy", it.getString(3) ?: JSONObject.NULL).put("admin", it.getInt(4) != 0)
         }
     )
 
@@ -156,7 +162,9 @@ class Auth(private val db: Db, setupToken: String?) {
 
     fun delete(admin: User, id: Long) {
         if (id == admin.id) throw Fail(HttpStatusCode.BadRequest, "Tu ne peux pas supprimer ton propre compte")
+        val name = db.userName(id) ?: return
         db.update("DELETE FROM users WHERE id = ?", id)
+        db.event("user_deleted", admin.name, "Compte « $name » supprimé")
     }
 
     private companion object {

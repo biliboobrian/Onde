@@ -14,6 +14,8 @@ class Wanted(val id: Long, val playlist: Long, val user: Long, val title: String
 
 class BlockedEntry(val key: String, val label: String)
 
+class Event(val id: Long, val at: Long, val type: String, val user: String?, val detail: String)
+
 /**
  * Base SQLite du serveur : comptes, bibliothèque de chaque compte, fichiers audio en cache.
  * Une seule connexion, un seul accès à la fois : largement assez pour une famille.
@@ -26,6 +28,9 @@ class Db(file: File) {
             s.execute("PRAGMA journal_mode = WAL")
             s.execute("PRAGMA foreign_keys = ON")
             SCHEMA.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(s::execute)
+            // Colonne ajoutée après coup : absente des bases créées avant les invitations d'administrateur.
+            if (!s.executeQuery("PRAGMA table_info(invites)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }.contains("admin"))
+                s.execute("ALTER TABLE invites ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -194,7 +199,30 @@ class Db(file: File) {
     fun retryMissing(playlist: Long) = update("UPDATE wanted SET missing = 0 WHERE playlist = ?", playlist)
     fun forgetMissing(playlist: Long) = update("DELETE FROM wanted WHERE playlist = ? AND missing = 1", playlist)
 
+    // --- Journal du serveur ---
+
+    /** Note un événement dans le journal que lit l'administrateur. [user] est le nom du compte, absent si le serveur agit seul. */
+    fun event(type: String, user: String?, detail: String = "") {
+        runCatching {
+            val id = insert("INSERT INTO events(at, type, user, detail) VALUES (?, ?, ?, ?)", System.currentTimeMillis(), type, user, detail.take(300))
+            if (id % 500 == 0L) update("DELETE FROM events WHERE id <= ?", id - MAX_EVENTS)
+        }
+    }
+
+    /** Événements plus anciens que [before], les plus récents d'abord ; tous les types si [types] est vide. */
+    fun events(before: Long, types: List<String>, limit: Int) = query(
+        "SELECT id, at, type, user, detail FROM events WHERE id < ?" + (if (types.isEmpty()) "" else " AND type IN (${types.joinToString { "?" }})") + " ORDER BY id DESC LIMIT ?",
+        before, *types.toTypedArray(), limit,
+    ) { Event(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5)) }
+
+    fun userName(id: Long) = query("SELECT name FROM users WHERE id = ?", id) { it.getString(1) }.firstOrNull()
+
+    /** « Titre · Artiste » si le titre est connu, son identifiant sinon. */
+    fun trackLabel(id: String) = query("SELECT title, artist FROM tracks WHERE id = ?", id) { "${it.getString(1)} · ${it.getString(2)}" }.firstOrNull() ?: id
+
     private companion object {
+        const val MAX_EVENTS = 20_000
+
         /** Un titre et ce que le compte en a fait ; le premier paramètre est le compte. */
         const val TRACKS = """SELECT t.id, t.title, t.artist, t.duration, t.cover, COALESCE(u.liked_at, 0) AS liked_at,
             COALESCE(u.offline, 0) AS offline, COALESCE(u.played_at, 0) AS played_at, COALESCE(u.plays, 0) AS plays
@@ -206,7 +234,7 @@ class Db(file: File) {
                 mix_id INTEGER NOT NULL DEFAULT -1, mix_at INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, creator INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                created INTEGER NOT NULL, expires INTEGER NOT NULL, used_by TEXT);
+                created INTEGER NOT NULL, expires INTEGER NOT NULL, used_by TEXT, admin INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, duration INTEGER NOT NULL, cover TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS user_tracks(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, track TEXT NOT NULL REFERENCES tracks(id),
                 liked_at INTEGER NOT NULL DEFAULT 0, offline INTEGER NOT NULL DEFAULT 0, played_at INTEGER NOT NULL DEFAULT 0, plays INTEGER NOT NULL DEFAULT 0,
@@ -221,6 +249,7 @@ class Db(file: File) {
                 created INTEGER NOT NULL, PRIMARY KEY(user, key));
             CREATE TABLE IF NOT EXISTS audio(id TEXT PRIMARY KEY, size INTEGER NOT NULL, mime TEXT NOT NULL, date INTEGER NOT NULL, loudness REAL);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, type TEXT NOT NULL, user TEXT, detail TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS user_tracks_user ON user_tracks(user);
             CREATE INDEX IF NOT EXISTS playlist_tracks_track ON playlist_tracks(track)
         """

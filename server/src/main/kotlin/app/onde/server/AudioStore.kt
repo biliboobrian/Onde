@@ -78,8 +78,8 @@ class AudioStore(
 
     fun stats(): Pair<Int, Long> = db.query("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM audio") { it.getInt(1) to it.getLong(2) }.first()
 
-    /** Ouvre le titre, en lançant son téléchargement s'il n'est pas en cache. Échoue si le fournisseur ne le donne pas. */
-    suspend fun open(id: String): Audio {
+    /** Ouvre le titre, en lançant son téléchargement s'il n'est pas en cache, au nom du compte [by]. Échoue si le fournisseur ne le donne pas. */
+    suspend fun open(id: String, by: String? = null): Audio {
         // Sous le même verrou que la fin d'un téléchargement : un titre tout juste terminé n'est pas relancé.
         val d = synchronized(downloads) {
             db.query("SELECT size, mime FROM audio WHERE id = ?", id) { it.getLong(1) to it.getString(2) }.firstOrNull()?.let { (size, mime) ->
@@ -87,7 +87,7 @@ class AudioStore(
                 if (file.length() == size) return Audio(file, size, mime) { size }
                 db.update("DELETE FROM audio WHERE id = ?", id) // fichier disparu du disque
             }
-            downloads.computeIfAbsent(id) { Download(file(id)).also { start(id, it) } }
+            downloads.computeIfAbsent(id) { Download(file(id)).also { start(id, it, by) } }
         }
         return Audio(d.file, d.size.await(), d.mime.await()) { position ->
             d.written.first { it > position || it < 0 || d.done }.also { if (it < 0) throw IOException("Téléchargement interrompu") }
@@ -107,7 +107,7 @@ class AudioStore(
         try { return block() } finally { reading.compute(id) { _, n -> if (n == null || n <= 1) null else n - 1 } }
     }
 
-    private fun start(id: String, d: Download) = scope.launch(Dispatchers.IO) {
+    private fun start(id: String, d: Download, by: String?) = scope.launch(Dispatchers.IO) {
         try {
             slots.withPermit {
                 runInterruptible {
@@ -129,10 +129,12 @@ class AudioStore(
                 d.done = true
                 downloads.remove(id)
             }
+            db.event("download", by, "${db.trackLabel(id)} (${sourceName(id)}, ${megabytes(size)})")
             measure(id, d.file)
             evict()
         } catch (e: Throwable) {
             log.warn("Échec du téléchargement de {} : {}", id, e.toString())
+            db.event("download_failed", by, "${db.trackLabel(id)} (${sourceName(id)}) : ${e.message ?: e.javaClass.simpleName}")
             d.size.completeExceptionally(e)
             d.mime.completeExceptionally(e)
             d.written.value = -1
@@ -301,14 +303,21 @@ class AudioStore(
         var total = stats().second
         if (total <= limit) return
         val keep = db.protectedIds()
+        var removed = 0
+        var freed = 0L
         for ((id, size) in db.query("SELECT id, size FROM audio ORDER BY date") { it.getString(1) to it.getLong(2) }) {
             if (total <= limit) break
             if (id in keep || reading.containsKey(id)) continue
             db.update("DELETE FROM audio WHERE id = ?", id)
             file(id).delete()
             total -= size
+            removed++
+            freed += size
         }
+        if (removed > 0) db.event("evict", null, "Cache plein : $removed titre${if (removed > 1) "s" else ""} retiré${if (removed > 1) "s" else ""} (${megabytes(freed)})")
     }
 
     private companion object { const val CHUNK = 1024L * 1024 }
 }
+
+fun megabytes(bytes: Long) = "%.1f Mo".format(bytes / 1048576.0)

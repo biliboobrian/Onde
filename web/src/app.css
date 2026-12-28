@@ -109,6 +109,12 @@ h1, h2, h3, p { margin: 0; }
 .item { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 6px var(--gutter); }
 .item:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .setting { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px var(--gutter); }
+.setting.off { opacity: 0.4; }
+.meter { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.meter.thin { height: 6px; border-radius: 3px; }
+.meter span { background: var(--primary); min-width: 0; }
+.meter span.other { background: var(--muted); }
+.meter span + span { margin-left: 2px; }
 .switch { flex: none; width: 52px; height: 32px; border-radius: 16px; background: var(--surface2); position: relative; transition: background 0.15s; }
 .switch::after { content: ""; position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: 0.15s; }
 .switch.on { background: var(--primary); }

@@ -43,8 +43,37 @@ function count() {
 
 export const available = 'caches' in window && 'indexedDB' in window
 
+/**
+ * Autorisation de stockage du navigateur : `persisted` est vrai quand il s'engage à ne pas effacer ces données
+ * de lui-même. Une page peut demander cette autorisation, jamais la rendre : elle se retire dans les réglages
+ * du site, côté navigateur.
+ */
+export const permission = $state({ persisted: false })
+
+async function readPermission() {
+  try { permission.persisted = (await navigator.storage?.persisted?.()) ?? false } catch { /* API absente */ }
+}
+
+async function watchPermission() {
+  await readPermission()
+  try {
+    const status = await navigator.permissions.query({ name: 'persistent-storage' })
+    status.onchange = readPermission
+  } catch { /* permission inconnue de ce navigateur */ }
+}
+
+/** Active ou coupe le stockage sur cet appareil. L'activer demande l'autorisation du navigateur. */
+export async function setStorage(on: boolean) {
+  device.storage = on
+  localStorage.setItem('storage', on ? '1' : '0')
+  if (!on) { wanted = []; return }
+  try { permission.persisted = (await navigator.storage?.persist?.()) ?? false } catch { /* API absente */ }
+  work()
+}
+
 export async function initCache() {
   if (!available) return
+  watchPermission()
   try {
     const keys = new Set((await (await caches.open(CACHE)).keys()).map(r => new URL(r.url).searchParams.get('id')))
     for (const e of await store<Entry[]>('readonly', s => s.getAll())) if (keys.has(e.id)) { entries.set(e.id, e); cached.add(e.id) }
@@ -68,7 +97,7 @@ async function download(id: string) {
 
 /** Met le titre en cache s'il n'y est pas. Deux demandes pour le même titre partagent le même téléchargement. */
 export function fetchTrack(id: string): Promise<void> {
-  if (!available || cached.has(id)) return Promise.resolve()
+  if (!available || !device.storage || cached.has(id)) return Promise.resolve()
   let job = inflight.get(id)
   if (!job) {
     usage.downloading++
@@ -124,10 +153,10 @@ export function prefetch(ids: string[]) {
 }
 
 async function work() {
-  if (working || !available) return
+  if (working || !available || !device.storage) return
   working = true
   try {
-    while (app.online) {
+    while (app.online && device.storage) {
       // La file d'attente passe avant les titres gardés hors-ligne.
       const id = wanted.find(i => !cached.has(i)) ?? [...app.pinned].find(i => !cached.has(i) && !failed.has(i))
       if (!id) break
@@ -144,6 +173,6 @@ const failed = new Set<string>()
 /** À appeler quand la liste des titres gardés hors-ligne change. */
 export function syncPinned() {
   count()
-  if (app.pinned.size > 0) navigator.storage?.persist?.().catch(() => {})
+  if (app.pinned.size > 0 && device.storage) navigator.storage?.persist?.().then(ok => { permission.persisted = ok }).catch(() => {})
   work()
 }

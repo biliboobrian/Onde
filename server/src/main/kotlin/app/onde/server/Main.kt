@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** Point d'accès unique aux composants du serveur. */
-class Onde(data: File, cacheLimitMb: Long, setupToken: String?) {
+class Onde(val data: File, cacheLimitMb: Long, setupToken: String?) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
     val db = Db(File(data.apply { mkdirs() }, "onde.db"))
@@ -43,7 +43,9 @@ class Onde(data: File, cacheLimitMb: Long, setupToken: String?) {
     val audiomack = Audiomack(http, { meta("audiomackKey")?.let { key -> meta("audiomackSecret")?.let { key to it } } }, { setMeta("audiomackKey", it?.first); setMeta("audiomackSecret", it?.second) })
     val bandcamp = Bandcamp(http)
     val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp)
-    val audio = AudioStore(File(data, "audio"), db, http, cacheLimitMb * 1024 * 1024, youtube, soundcloud, audiomack, bandcamp, scope)
+    /** Taille que le cache audio ne dépasse pas, en octets. */
+    val cacheLimit = cacheLimitMb * 1024 * 1024
+    val audio = AudioStore(File(data, "audio"), db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, scope)
     val auth = Auth(db, setupToken)
     val jobs = Jobs(this)
 

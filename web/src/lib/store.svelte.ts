@@ -17,6 +17,8 @@ const defaults: Settings = {
 export const device = $state({
   cacheLimitMb: Number(localStorage.getItem('cacheLimitMb') ?? 1024),
   prefetchCount: Number(localStorage.getItem('prefetchCount') ?? 5),
+  /** Faux : plus rien ne s'enregistre sur cet appareil. Se change par setStorage, dans cache.svelte.ts. */
+  storage: localStorage.getItem('storage') !== '0',
 })
 export function setDevice(key: 'cacheLimitMb' | 'prefetchCount', value: number) { device[key] = value; localStorage.setItem(key, String(value)) }
 

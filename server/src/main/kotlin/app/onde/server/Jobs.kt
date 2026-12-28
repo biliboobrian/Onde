@@ -111,6 +111,7 @@ class Jobs(private val app: Onde) {
         val id = app.db.replaceMix(user, mixId, "Mix du jour", ready)
         app.db.update("UPDATE users SET mix_id = ?, mix_at = ? WHERE id = ?", id, System.currentTimeMillis(), user)
         log.info("Mix du jour du compte {} : {} titres", user, ready.size)
+        app.db.event("mix", app.db.userName(user), "Mix du jour préparé : ${ready.size} titres")
     }
 
     /** « Préparer un trajet » : compose une playlist de la durée voulue, gardée hors-ligne. */
@@ -131,6 +132,7 @@ class Jobs(private val app: Onde) {
                     val date = SimpleDateFormat("d MMM HH:mm", Locale.FRENCH).format(Date())
                     app.db.createPlaylist(user, "Trajet · $name ($date)", tracks, offline = true)
                     val minutes = tracks.sumOf { it.duration } / 60
+                    app.db.event("trip", app.db.userName(user), "Trajet « $name » préparé : ${tracks.size} titres")
                     app.notify(user, "Trajet prêt : ${minutes / 60} h ${"%02d".format(minutes % 60)}, téléchargement en cours")
                 }
             } catch (e: CancellationException) {

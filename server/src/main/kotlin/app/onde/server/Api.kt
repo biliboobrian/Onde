@@ -12,6 +12,7 @@ import app.onde.data.errorText
 import app.onde.data.isTrackId
 import app.onde.data.key
 import app.onde.data.moods
+import app.onde.data.sourceName
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -123,7 +124,25 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Post, "/api/invites") { JSONObject().put("token", app.auth.newInvite(user)) }
     on(HttpMethod.Get, "/api/admin/users", Access.Admin) { app.auth.users() }
     on(HttpMethod.Delete, "/api/admin/users/{id}", Access.Admin) { app.auth.delete(user, path("id").toLong()) }
+    on(HttpMethod.Post, "/api/admin/invites", Access.Admin) { JSONObject().put("token", app.auth.newInvite(user, admin = true)) }
     on(HttpMethod.Get, "/api/admin/cache", Access.Admin) { app.audio.stats().let { (count, bytes) -> JSONObject().put("tracks", count).put("bytes", bytes) } }
+    on(HttpMethod.Get, "/api/admin/events", Access.Admin) {
+        val q = call.request.queryParameters
+        val types = q["types"]?.split(',')?.filter { it.isNotBlank() }?.take(20).orEmpty()
+        JSONArray(db.events(q["before"]?.toLong() ?: Long.MAX_VALUE, types, 100).map {
+            JSONObject().put("id", it.id).put("at", it.at).put("type", it.type).put("user", it.user ?: JSONObject.NULL).put("detail", it.detail)
+        })
+    }
+    on(HttpMethod.Get, "/api/admin/disk", Access.Admin) {
+        fun item(type: String, label: String, bytes: Long, count: Int) = JSONObject().put("type", type).put("label", label).put("bytes", bytes).put("count", count)
+        fun files(dir: File, keep: (File) -> Boolean = { true }) = dir.listFiles()?.filter { it.isFile && keep(it) }.orEmpty()
+        val items = JSONArray()
+        db.query("SELECT id, size FROM audio") { sourceName(it.getString(1)) to it.getLong(2) }.groupBy({ it.first }, { it.second })
+            .entries.sortedByDescending { it.value.sum() }.forEach { (source, sizes) -> items.put(item("audio", "Audio · $source", sizes.sum(), sizes.size)) }
+        files(app.covers).let { items.put(item("covers", "Pochettes", it.sumOf(File::length), it.size)) }
+        files(app.data) { it.name.startsWith("onde.db") }.let { items.put(item("database", "Base de données", it.sumOf(File::length), it.size)) }
+        JSONObject().put("total", app.data.totalSpace).put("free", app.data.usableSpace).put("limit", app.cacheLimit).put("items", items)
+    }
 
     // --- État du compte : tout ce que le site doit savoir pour afficher n'importe quel titre ---
     on(HttpMethod.Get, "/api/state") {
@@ -203,6 +222,7 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Get, "/api/search") {
         val filter = SearchFilter.entries.find { it.name == call.request.queryParameters["filter"] } ?: SearchFilter.Songs
         val found = app.catalog(user.id).search(param("q"), filter)
+        db.event("search", user.name, "« ${param("q")} » (${filter.label})")
         JSONObject().put("tracks", found.tracks.json()).put("playlists", JSONArray(found.playlists.map { it.json() }))
     }
     on(HttpMethod.Get, "/api/suggest") { JSONArray(runCatching { app.catalog(user.id).suggestions(param("q")) }.getOrDefault(emptyList())) }
@@ -226,6 +246,7 @@ fun Route.api(onde: Onde) {
         val list = app.imports.fromLink(body().getString("text"))
         val id = db.createImported(user.id, list.name, list.tracks, list.songs)
         app.jobs.importsChanged()
+        db.event("import", user.name, "Playlist « ${list.name} » importée : ${list.songs.size + list.tracks.size} titres")
         JSONObject().put("id", id).put("songs", list.songs.size).put("tracks", list.tracks.size).put("truncated", list.truncated)
     }
     on(HttpMethod.Post, "/api/import/csv") {
@@ -234,6 +255,7 @@ fun Route.api(onde: Onde) {
         if (lists.isEmpty()) throw Fail(HttpStatusCode.BadRequest, "Aucun titre lisible dans ce fichier")
         val ids = lists.map { db.createImported(user.id, it.name, it.tracks, it.songs) }
         app.jobs.importsChanged()
+        db.event("import", user.name, "Fichier CSV importé : ${lists.size} playlist${if (lists.size > 1) "s" else ""}, ${lists.sumOf { it.songs.size + it.tracks.size }} titres")
         JSONObject().put("ids", JSONArray(ids)).put("songs", lists.sumOf { it.songs.size })
     }
     on(HttpMethod.Get, "/api/backup") { Backup(db, user.id).export() }
@@ -248,7 +270,7 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Get, "/api/audio") {
         val id = param("id")
         if (!isTrackId(id)) throw Fail(HttpStatusCode.BadRequest, "Titre inconnu")
-        val audio = app.audio.open(id)
+        val audio = app.audio.open(id, user.name)
         var start = 0L
         var end = audio.size - 1
         val range = call.request.headers[HttpHeaders.Range]?.let { Regex("bytes=(\\d*)-(\\d*)").matchEntire(it.trim()) }
