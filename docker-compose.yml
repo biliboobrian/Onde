@@ -10,12 +10,18 @@ services:
       ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
       # Taille du cache audio commun à tous les comptes, en Mo.
       CACHE_LIMIT_MB: ${CACHE_LIMIT_MB:-20000}
+      # Les titres vont dans /music quand MUSIC_DIR est renseigné ; sinon ils restent avec les données, dans /data/audio.
+      AUDIO_DIR: ${MUSIC_DIR:+/music}
       # Fuseau horaire : le mix du jour se prépare entre 3 h et 5 h, heure locale.
       TZ: ${TZ:-Europe/Paris}
     volumes:
-      - onde-data:/data   # comptes, bibliothèques (SQLite), cache audio et pochettes
+      - onde-data:/data   # comptes, bibliothèques (SQLite), pochettes, et cache audio tant que MUSIC_DIR est vide
+      # Dossier de musique : MUSIC_DIR est un chemin de la machine (/mnt/disque/musique), que l'utilisateur 1000 doit
+      # pouvoir écrire. Vide, ce montage reçoit un volume qui ne sert pas.
+      - ${MUSIC_DIR:-onde-music}:/music
     ports:
       - "${PORT:-8080}:8000"
 
 volumes:
   onde-data:
+  onde-music:

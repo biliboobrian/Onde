@@ -143,7 +143,8 @@ fun Route.api(onde: Onde) {
             .entries.sortedByDescending { it.value.sum() }.forEach { (source, sizes) -> items.put(item("audio", "Audio · $source", sizes.sum(), sizes.size)) }
         files(app.covers).let { items.put(item("covers", "Pochettes", it.sumOf(File::length), it.size)) }
         files(app.data) { it.name.startsWith("onde.db") }.let { items.put(item("database", "Base de données", it.sumOf(File::length), it.size)) }
-        JSONObject().put("total", app.data.totalSpace).put("free", app.data.usableSpace).put("limit", app.cacheLimit).put("items", items)
+        // Le disque mesuré est celui de la musique, de loin ce qui pèse le plus ; c'est aussi celui des données, sauf dossier de musique déplacé.
+        JSONObject().put("total", app.audioDir.totalSpace).put("free", app.audioDir.usableSpace).put("limit", app.cacheLimit).put("items", items)
     }
 
     // --- État du compte : tout ce que le site doit savoir pour afficher n'importe quel titre ---

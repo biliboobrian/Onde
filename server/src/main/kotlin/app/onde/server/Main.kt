@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** Point d'accès unique aux composants du serveur. */
-class Onde(val data: File, cacheLimitMb: Long, setupToken: String?) {
+class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: File? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
     val db = Db(File(data.apply { mkdirs() }, "onde.db"))
@@ -45,7 +45,9 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?) {
     val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp)
     /** Taille que le cache audio ne dépasse pas, en octets. */
     val cacheLimit = cacheLimitMb * 1024 * 1024
-    val audio = AudioStore(File(data, "audio"), db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, scope)
+    /** Dossier des fichiers audio : dans les données, sauf s'il est placé ailleurs (un autre disque, par exemple). */
+    val audioDir = audioDir ?: File(data, "audio")
+    val audio = AudioStore(this.audioDir, db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, scope)
     val auth = Auth(db, setupToken)
     val jobs = Jobs(this)
 
@@ -88,10 +90,11 @@ fun main() {
     Locale.setDefault(Locale.forLanguageTag(env["ONDE_LOCALE"] ?: "fr-FR"))
     val data = File(env["DATA_DIR"] ?: "data")
     val static = File(env["STATIC_DIR"] ?: "web/dist")
-    val app = Onde(data, env["CACHE_LIMIT_MB"]?.toLongOrNull() ?: 20_000, env["ADMIN_SETUP_TOKEN"])
+    val audioDir = env["AUDIO_DIR"]?.takeIf { it.isNotBlank() }?.let(::File)
+    val app = Onde(data, env["CACHE_LIMIT_MB"]?.toLongOrNull() ?: 20_000, env["ADMIN_SETUP_TOKEN"], audioDir)
     app.jobs.start()
     val port = env["PORT"]?.toIntOrNull() ?: 8000
-    LoggerFactory.getLogger("onde").info("Onde écoute sur le port {} ; données dans {}", port, data.absolutePath)
+    LoggerFactory.getLogger("onde").info("Onde écoute sur le port {} ; données dans {}, musique dans {}", port, data.absolutePath, app.audioDir.absolutePath)
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         install(Compression) {
             gzip {

@@ -57,9 +57,15 @@ quelqu'un (lien à usage unique, valable 30 jours).
 | `PORT` | Port publié sur la machine | `8080` |
 | `ADMIN_SETUP_TOKEN` | Jeton du lien qui crée le premier compte | tiré au hasard, écrit dans les journaux |
 | `CACHE_LIMIT_MB` | Taille du cache audio commun ; plein, les titres écoutés il y a le plus longtemps partent | `20000` |
+| `MUSIC_DIR` | Dossier de la machine où ranger les fichiers audio (un autre disque, par exemple) | vide : dans le volume `onde-data` |
 | `TZ` | Fuseau horaire (le mix du jour se prépare la nuit) | `Europe/Paris` |
 
-Tout l'état (comptes, bibliothèques, cache audio, pochettes) est dans le volume `onde-data`. Le hors-ligne et
+Tout l'état (comptes, bibliothèques, cache audio, pochettes) est dans le volume `onde-data`. Avec `MUSIC_DIR`, les
+fichiers audio vont dans ce dossier de la machine, monté sur `/music` : il doit appartenir à l'utilisateur 1000
+(`chown 1000 /mnt/disque/musique`). Les titres déjà en cache ne sont pas déplacés : ils se retéléchargent à la
+demande, ou se copient à la main depuis `audio/` dans le volume. Hors Compose, la variable du serveur est `AUDIO_DIR`.
+
+Le hors-ligne et
 l'installation du site demandent HTTPS : placer le serveur derrière un proxy qui s'en charge (Caddy, Traefik, nginx)
 et lui faire transmettre `X-Forwarded-Proto` et `X-Forwarded-For`.
 

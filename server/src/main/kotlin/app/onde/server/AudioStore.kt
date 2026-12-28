@@ -63,6 +63,13 @@ class AudioStore(
         // Un fichier sans ligne en base est un téléchargement interrompu par un arrêt du serveur.
         val known = db.query("SELECT id FROM audio") { name(it.getString(1)) }.toHashSet()
         dir.listFiles()?.filter { it.name !in known }?.forEach { it.delete() }
+        // À l'inverse, une ligne sans fichier : le dossier de musique a changé de place, ou a été vidé à la main.
+        val gone = db.query("SELECT id FROM audio") { it.getString(1) }.filter { !file(it).isFile }
+        if (gone.isNotEmpty()) {
+            db.tx { gone.forEach { db.update("DELETE FROM audio WHERE id = ?", it) } }
+            log.warn("{} titres du cache absents de {} : ils seront retéléchargés à la demande", gone.size, dir.absolutePath)
+        }
+        if (!dir.canWrite()) log.error("Le dossier de musique {} n'est pas accessible en écriture : aucun titre ne pourra être lu", dir.absolutePath)
         if (!ffmpeg) log.warn("ffmpeg absent : le volume des titres ne sera pas mesuré")
     }
 

@@ -24,7 +24,7 @@ RUN ./gradlew --no-daemon --no-configuration-cache :server:installDist
 # --- Image finale ---
 FROM eclipse-temurin:21-jre-alpine
 # ffmpeg mesure le niveau sonore des titres (réglage « Volume homogène ») ; tzdata donne l'heure locale au mix de la nuit.
-RUN apk add --no-cache ffmpeg tzdata && adduser -D -u 1000 onde && mkdir /data && chown onde /data
+RUN apk add --no-cache ffmpeg tzdata && adduser -D -u 1000 onde && mkdir /data /music && chown onde /data /music
 COPY --from=server /src/server/build/install/server /app
 COPY --from=web /web/dist /app/web
 ENV DATA_DIR=/data STATIC_DIR=/app/web PORT=8000 \
