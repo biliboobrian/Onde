@@ -43,7 +43,7 @@
     <Icon name={s === 'used' ? 'check' : s === 'expired' ? 'block' : 'link'} />
     <span class="grow">
       <span style="display: block">{i.admin ? 'Administrateur' : 'Membre'}
-        <span class="badge" class:on={s === 'pending'}>{s === 'used' ? `Utilisée par ${i.usedBy}` : s === 'expired' ? 'Expirée' : 'En attente'}</span></span>
+        <span class="status-chip" class:on={s === 'pending'}>{s === 'used' ? `Utilisée par ${i.usedBy}` : s === 'expired' ? 'Expirée' : 'En attente'}</span></span>
       <span class="muted small" style="display: block">Créée le {day(i.created)}{admin ? ` par ${i.creator}` : ''}{s === 'pending' ? ` · valable jusqu'au ${day(i.expires)}` : s === 'expired' ? ` · expirée le ${day(i.expires)}` : ''}</span>
       {#if shown === i.id && i.token}<span class="small" style="display: block; word-break: break-all; color: var(--primary); user-select: all">{link(i.token)}</span>{/if}
     </span>
