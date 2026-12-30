@@ -24,6 +24,7 @@ class HearthisLiveTest {
         assertTrue(isHearthis(track.id))
         assertTrue(trackUrl(track.id).startsWith("https://hearthis.at/"))
         assertTrue(track.title.isNotEmpty() && track.artist.isNotEmpty() && track.duration > 0 && track.cover.startsWith("https://"))
+        assertTrue("Sets de DJ restés dans la recherche", tracks.all { it.duration <= 15 * 60 })
         assertTrue("Entités HTML restées dans les noms", tracks.none { "&amp;" in it.title || "&amp;" in it.artist })
 
         val playlists = hearthis.search("techno", SearchFilter.Playlists).playlists

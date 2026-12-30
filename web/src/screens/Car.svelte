@@ -10,15 +10,23 @@
 
   // Mode voiture : de très grandes cibles, aucune liste à faire défiler, l'écran reste allumé.
   let page = $state<'home' | 'playing' | 'playlists' | 'radios'>(currentTrack() ? 'playing' : 'home')
-  let offset = $state(0)
-  let height = $state(window.innerHeight)
+  let pageNo = $state(0)
+  // Place réellement disponible pour la liste : elle décide du nombre de colonnes et de lignes.
+  let listWidth = $state(0)
+  let listHeight = $state(0)
   let listening = $state(false)
   const t = $derived(currentTrack())
   let dragging = $state<number | null>(null)
   const position = $derived(dragging ?? player.position)
-  const perPage = $derived(Math.max(2, Math.floor((height - 190) / 92)))
   const rows = $derived(page === 'playlists' ? app.playlists.filter(p => p.id !== app.mixId && p.count > 0).map(p => ({ label: p.name, detail: `${p.count} titres`, run: () => playPlaylist(p.id, true) }))
     : app.moods.map(m => ({ label: m.name, detail: 'Radio', run: () => radioForStyle(m.name, m.seeds) })))
+  // Une colonne par tranche de 280 px, une ligne par tranche de 80 px (12 px d'écart) : un téléphone couché en a deux de quatre.
+  const columns = $derived(Math.max(1, Math.floor((listWidth + 12) / 292)))
+  const lines = $derived(Math.max(1, Math.floor((listHeight + 12) / 92)))
+  const perPage = $derived(columns * lines)
+  const pages = $derived(Math.max(1, Math.ceil(rows.length / perPage)))
+  // Tourner l'écran change la taille des pages : on reste sur la dernière plutôt que sur une page vide.
+  const current = $derived(Math.min(pageNo, pages - 1))
 
   $effect(() => {
     let lock: any = null
@@ -29,7 +37,7 @@
     return () => { document.removeEventListener('visibilitychange', again); lock?.release?.() }
   })
 
-  const open = (p: typeof page) => { page = p; offset = 0 }
+  const open = (p: typeof page) => { page = p; pageNo = 0 }
   async function start(action: () => unknown) { await action(); if (currentTrack()) open('playing') }
   async function voice() {
     listening = true
@@ -43,7 +51,6 @@
   }
 </script>
 
-<svelte:window bind:innerHeight={height} />
 <div class="car">
   <div class="row head">
     {#if page === 'home'}
@@ -56,6 +63,7 @@
     {#if t && page !== 'playing'}<button class="big-btn lit" aria-label="Lecture en cours" onclick={() => open('playing')}><Icon name="bars" size={32} /></button>{/if}
   </div>
 
+  <div class="body">
   {#if page === 'home'}
     <div class="tiles">
       <button class="tile accent" disabled={!voiceAvailable || listening || !app.online} onclick={voice}>
@@ -84,7 +92,7 @@
               <span>{formatTime(position)}</span><span>{formatTime(player.duration)}</span>
             </div>
           </div>
-          <div class="row" style="justify-content: space-between">
+          <div class="row controls" style="justify-content: space-between">
             <button class="big-btn" aria-label="Titre précédent" onclick={previous}><Icon name="previous" size={52} /></button>
             <button class="big-btn play" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>
               {#if player.loading}<span class="spinner"></span>{:else}<Icon name={player.playing ? 'pause' : 'play'} size={60} />{/if}</button>
@@ -98,20 +106,31 @@
       <div class="message"><p class="muted" style="font-size: 22px">Rien en lecture</p></div>
     {/if}
   {:else}
-    <div class="list">
-      {#each rows.slice(offset, offset + perPage) as r (r.label)}
-        <button class="line" disabled={player.radioLoading} onclick={() => start(r.run)}>
-          <span class="grow ellipsis">{r.label}</span><span class="muted" style="font-size: 18px">{r.detail}</span></button>
-      {:else}
-        <div class="message"><p class="muted" style="font-size: 22px">Rien à afficher</p></div>
-      {/each}
-    </div>
-    <div class="row" style="justify-content: space-between">
-      <button class="big-btn wide" disabled={offset === 0} onclick={() => { offset = Math.max(0, offset - perPage) }}><Icon name="up" size={36} /></button>
-      <span class="muted">{Math.floor(offset / perPage) + 1} / {Math.max(1, Math.ceil(rows.length / perPage))}{player.radioLoading ? ' · recherche…' : ''}</span>
-      <button class="big-btn wide" disabled={offset + perPage >= rows.length} onclick={() => { offset += perPage }}><Icon name="down" size={36} /></button>
+    <div class="browse">
+      <div class="list" bind:clientWidth={listWidth} bind:clientHeight={listHeight}
+        style="grid-template-columns: repeat({columns}, minmax(0, 1fr)); grid-template-rows: repeat({lines}, minmax(0, 1fr))">
+        {#each rows.slice(current * perPage, (current + 1) * perPage) as r (r.label)}
+          <button class="line" disabled={player.radioLoading} onclick={() => start(r.run)}>
+            <span class="ellipsis">{r.label}</span><span class="muted detail">{r.detail}</span></button>
+        {:else}
+          <div class="message" style="grid-column: 1 / -1"><p class="muted" style="font-size: 22px">Rien à afficher</p></div>
+        {/each}
+      </div>
+      <div class="pager">
+        <button class="big-btn wide" aria-label="Page précédente" disabled={current === 0} onclick={() => { pageNo = current - 1 }}><Icon name="up" size={36} /></button>
+        <span class="muted" style="text-align: center">{current + 1} / {pages}{player.radioLoading ? ' · recherche…' : ''}</span>
+        <button class="big-btn wide" aria-label="Page suivante" disabled={current >= pages - 1} onclick={() => { pageNo = current + 1 }}><Icon name="down" size={36} /></button>
+      </div>
     </div>
   {/if}
+  </div>
+
+  <!-- Téléphone couché : pas de titre, les trois boutons de navigation restent à droite, toujours à la même place. -->
+  <nav class="side-nav" aria-label="Mode voiture">
+    <button class="big-btn" aria-label="Quitter le mode voiture" onclick={() => { ui.car = false }}><Icon name="close" size={36} /></button>
+    <button class="big-btn" class:lit={page === 'playing'} aria-label="Lecture en cours" disabled={!t} onclick={() => open('playing')}><Icon name="bars" size={36} /></button>
+    <button class="big-btn" class:lit={page === 'home'} aria-label="Menu du mode voiture" onclick={() => open('home')}><Icon name="apps" size={36} /></button>
+  </nav>
 </div>
 
 <style>
@@ -135,9 +154,27 @@
   .seek::-moz-range-progress { height: 20px; border-radius: 10px; }
   .seek::-webkit-slider-thumb { width: 40px; height: 40px; margin-top: -10px; }
   .seek::-moz-range-thumb { width: 40px; height: 40px; }
-  .list { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-  .line { height: 80px; flex: none; border-radius: 24px; background: var(--surface2); display: flex; align-items: center; gap: 16px; padding: 0 28px; font-size: 24px; font-weight: 600; }
+  .body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .side-nav { display: none; }
+  .browse { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .list { flex: 1; min-width: 0; min-height: 0; display: grid; gap: 12px; }
+  .line { min-width: 0; min-height: 0; border-radius: 24px; background: var(--surface2); display: flex; align-items: center; gap: 16px; padding: 0 28px; font-size: 24px; font-weight: 600; }
+  .line .ellipsis { flex: 1; min-width: 0; }
+  .line .detail { font-size: 18px; }
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   @media (orientation: landscape) {
+    .car { flex-direction: row; padding-top: calc(16px + env(safe-area-inset-top)); }
+    .head { display: none; }
+    .side-nav { display: flex; flex-direction: column; gap: 12px; flex: none; }
+    .side-nav .big-btn { flex: 1; min-height: 0; width: 88px; height: auto; }
+    .browse { flex-direction: row; }
+    .pager { flex-direction: column; flex: none; width: 88px; }
+    .pager .big-btn { flex: 1; min-height: 0; width: 88px; height: auto; }
+    /* Le nom garde toute la largeur de sa case : le détail passe dessous. */
+    .line { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding: 0 24px; }
+    .line .ellipsis { flex: none; }
+    .controls .big-btn { flex: 1 1 0; }
+    .controls .big-btn.play { flex: 1.5 1 0; width: auto; min-width: 108px; }
     .tiles { grid-template-columns: repeat(3, 1fr); }
     .now { flex-direction: row; align-items: center; }
     .art { width: min(40vw, 62dvh); }

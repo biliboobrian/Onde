@@ -39,10 +39,14 @@ private const val QUALITY = 1
 class Hearthis(private val http: OkHttpClient) {
     private val sources = ConcurrentHashMap<String, AudioSource>()
 
-    /** Titres ou playlists : hearthis.at n'a ni vidéos ni albums. */
+    /**
+     * Titres ou playlists : hearthis.at n'a ni vidéos ni albums. Les sets de DJ et les mix, qui durent souvent
+     * plus d'une heure et pèsent des dizaines de Mo dans le cache, sont écartés : seuls les titres de la durée
+     * d'un morceau sont proposés. Une playlist ouverte par son adresse garde tous ses titres.
+     */
     suspend fun search(query: String, filter: SearchFilter): SearchResults = io {
         when (filter) {
-            SearchFilter.Songs -> SearchResults(tracks = find(query, "tracks").mapNotNull { track(it) }.distinctBy { it.id })
+            SearchFilter.Songs -> SearchResults(tracks = find(query, "tracks", 40).mapNotNull { track(it) }.filter { it.isSong() }.distinctBy { it.id }.take(20))
             SearchFilter.Playlists -> SearchResults(playlists = find(query, "playlists").mapNotNull { list(it) })
             else -> SearchResults()
         }
@@ -67,7 +71,7 @@ class Hearthis(private val http: OkHttpClient) {
 
     /** Titres similaires à [id], sans [id] lui-même. */
     suspend fun radio(id: String): List<Track> = io {
-        array(get("$API/${path(id)}/related/?count=40")).mapNotNull { track(it) }.filter { it.id != id }.distinctBy { it.id }
+        array(get("$API/${path(id)}/related/?count=40")).mapNotNull { track(it) }.filter { it.id != id && it.isSong() }.distinctBy { it.id }
     }
 
     /**
@@ -86,9 +90,9 @@ class Hearthis(private val http: OkHttpClient) {
 
     fun forgetAudio(id: String) { sources.remove(id) }
 
-    private fun find(query: String, type: String): List<JSONObject> {
+    private fun find(query: String, type: String, count: Int = 20): List<JSONObject> {
         val url = "$API/search".toHttpUrl().newBuilder().addQueryParameter("t", query).addQueryParameter("type", type)
-            .addQueryParameter("page", "1").addQueryParameter("count", "20").build()
+            .addQueryParameter("page", "1").addQueryParameter("count", count.toString()).build()
         return array(get(url.toString()))
     }
 
