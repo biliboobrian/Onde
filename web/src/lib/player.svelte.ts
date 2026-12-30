@@ -47,6 +47,8 @@ let extending = false
 /** La file s'est terminée en attendant des titres similaires : la lecture reprend à leur arrivée. */
 let waitingForMore = false
 let sleepTimer = 0
+/** Au-delà de 12 minutes, un titre est « long » : c'est la limite de l'onglet « Titres longs » de la recherche. */
+const LONG = 12 * 60
 let saveTimer = 0
 
 // --- Déblocage du second lecteur ---
@@ -214,8 +216,10 @@ function trackChanged() {
 }
 
 function queueChanged() {
-  // Le titre en cours puis les suivants : tout ce qui va jouer se garde sur l'appareil.
-  const ahead = player.queue.slice(player.index, player.index + 1 + device.prefetchCount).map(e => e.track.id)
+  // Le titre en cours puis les suivants : tout ce qui va jouer se garde sur l'appareil. Les titres longs (sets,
+  // albums entiers) pèsent des dizaines de Mo : ils ne sont pas préchargés, seul celui qui est lu est gardé.
+  const ahead = player.queue.slice(player.index, player.index + 1 + device.prefetchCount)
+    .filter((e, i) => i === 0 || e.track.duration <= LONG).map(e => e.track.id)
   if (!(navigator as any).connection?.saveData) prefetch(ahead)
   save()
   extend()

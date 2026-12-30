@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatTime, get, type Track } from '../lib/api'
   import { cached } from '../lib/cache.svelte'
+  import { standalone } from '../lib/install.svelte'
   import { playPlaylist, ui } from '../lib/nav.svelte'
   import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, seek, toggle } from '../lib/player.svelte'
   import { app, attempt, toast, toggleLike } from '../lib/store.svelte'
@@ -35,6 +36,13 @@
     const again = () => { if (!document.hidden) hold() }
     document.addEventListener('visibilitychange', again)
     return () => { document.removeEventListener('visibilitychange', again); lock?.release?.() }
+  })
+
+  // Application installée : le mode voiture prend tout l'écran, barres du système comprises.
+  $effect(() => {
+    if (!standalone) return
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
+    return () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) }
   })
 
   const open = (p: typeof page) => { page = p; pageNo = 0 }

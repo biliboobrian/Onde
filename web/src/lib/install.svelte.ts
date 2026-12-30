@@ -8,7 +8,8 @@ import { toast } from './store.svelte'
 interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
 
 let prompt: InstallPrompt | null = null
-const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true
+/** Le site tourne comme une application installée, sans la barre du navigateur. */
+export const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || (navigator as any).standalone === true
 // Les iPad récents se présentent comme des Mac : l'écran tactile les distingue.
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 

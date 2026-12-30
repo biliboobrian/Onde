@@ -70,7 +70,7 @@
 </script>
 
 <div class="screen">
-  <form class="row" style="padding: calc(12px + env(safe-area-inset-top)) var(--gutter) 8px" onsubmit={e => { e.preventDefault(); submit() }}>
+  <form class="row" style="padding: 12px var(--gutter) 8px" onsubmit={e => { e.preventDefault(); submit() }}>
     <span class="grow" style="position: relative">
       <input class="field" type="search" enterkeyhint="search" placeholder="Titre, artiste, album ou lien de playlist" bind:value={s.query}
         oninput={typed} onfocus={() => { focused = true }} onblur={() => setTimeout(() => { focused = false }, 150)} />

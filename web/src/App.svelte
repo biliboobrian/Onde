@@ -23,6 +23,8 @@
   const wide = new MediaQuery('(min-width: 900px)')
   const systemLight = new MediaQuery('(prefers-color-scheme: light)')
   let ready = $state(false)
+  // Change à chaque nouvelle teinte, pour repeindre la barre du système.
+  let hue = $state(0)
   let content = $state<HTMLElement>()
   const route = $derived(ui.route)
   const track = $derived(currentTrack())
@@ -50,7 +52,7 @@
   $effect(() => {
     const cover = app.settings.coverColors ? track?.cover : undefined
     const root = document.documentElement.style
-    if (!cover) { root.removeProperty('--h'); return }
+    if (!cover) { root.removeProperty('--h'); hue++; return }
     const img = new Image()
     img.onload = () => {
       try {
@@ -71,10 +73,24 @@
         }
         if (Math.hypot(x, y) > 4) root.setProperty('--h', String(Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360)))
         else root.removeProperty('--h')
+        hue++
       } catch { /* image illisible : teinte habituelle */ }
     }
     img.src = coverUrl(cover)
     return () => { img.onload = null }
+  })
+
+  // La barre d'état du système (et la barre de titre de l'application installée) prend la couleur de ce qui est
+  // affiché en haut de l'écran : le fond, ou le haut du dégradé quand le lecteur est ouvert en grand.
+  $effect(() => {
+    app.settings.theme; app.settings.amoled; systemLight.current; hue
+    const top = ui.player && !ui.car && track && !wide.current ? '--container' : '--bg'
+    const probe = document.createElement('i')
+    probe.style.cssText = `position:fixed;visibility:hidden;background:var(${top})`
+    document.body.append(probe)
+    const color = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
   })
 
   function key(e: KeyboardEvent) {

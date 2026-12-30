@@ -24,7 +24,7 @@
 {/if}
 
 <style>
-  .mini { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav) + 8px + env(safe-area-inset-bottom)); height: var(--mini); z-index: 6;
+  .mini { position: fixed; left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); bottom: calc(var(--nav) + 8px + env(safe-area-inset-bottom)); height: var(--mini); z-index: 6;
     display: flex; align-items: center; gap: 4px; padding: 0 8px 0 12px; border-radius: 16px; background: var(--container); overflow: hidden;
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.3); }
   .progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--primary); }
