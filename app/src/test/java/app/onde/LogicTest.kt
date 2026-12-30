@@ -7,6 +7,7 @@ import app.onde.data.interleave
 import app.onde.data.isSoundCloud
 import app.onde.data.isAudiomack
 import app.onde.data.isBandcamp
+import app.onde.data.isHearthis
 import app.onde.data.isTrackId
 import app.onde.data.trackUrl
 import app.onde.data.Track
@@ -196,6 +197,12 @@ class LogicTest {
         assertEquals("https://khruangbin.bandcamp.com/track/first-class", trackUrl("bc:khruangbin:first-class"))
         assertEquals("Bandcamp", sourceName("bc:khruangbin:first-class"))
         assertEquals("Bandcamp", sourceName("https://khruangbin.bandcamp.com/album/mordechai"))
+        assertEquals(listOf(SearchFilter.Songs, SearchFilter.Playlists), Catalog.filters(youtube = false, soundcloud = false, audiomack = false, bandcamp = false, hearthis = true))
+        assertTrue(isHearthis("ha:ianbang:tease-me-909"))
+        assertTrue(isTrackId("ha:tconev65mail.bg-ro:09-t-ark-count-on-me-remix-ne8"))
+        assertEquals("https://hearthis.at/ianbang/tease-me-909/", trackUrl("ha:ianbang:tease-me-909"))
+        assertEquals("hearthis.at", sourceName("ha:ianbang:tease-me-909"))
+        assertEquals("hearthis.at", sourceName("https://hearthis.at/set/165502-503082/"))
         assertTrue(isAudiomack("am:18375365:burna-boy:last-last-africa"))
         assertFalse(isAudiomack("sc:artiste:titre"))
         assertEquals("https://audiomack.com/burna-boy/song/last-last-africa", trackUrl("am:18375365:burna-boy:last-last-africa"))

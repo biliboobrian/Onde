@@ -52,13 +52,14 @@ export function countLabel(tracks: Track[]) {
 }
 export const sourceName = (id: string) =>
   id.startsWith('sc:') || id.includes('soundcloud.com/') ? 'SoundCloud' : id.startsWith('am:') || id.includes('audiomack.com/') ? 'Audiomack'
-    : id.startsWith('bc:') || id.includes('bandcamp.com/') ? 'Bandcamp' : 'YouTube'
+    : id.startsWith('bc:') || id.includes('bandcamp.com/') ? 'Bandcamp' : id.startsWith('ha:') || id.includes('hearthis.at/') ? 'hearthis.at' : 'YouTube'
 /** Adresse publique d'un titre, pour le partager. */
 export function trackUrl(id: string) {
   const p = id.split(':')
   if (id.startsWith('sc:')) return `https://soundcloud.com/${p[1]}/${p[2]}`
   if (id.startsWith('am:')) return `https://audiomack.com/${p[2]}/song/${p[3]}`
   if (id.startsWith('bc:')) return `https://${p[1]}.bandcamp.com/track/${p[2]}`
+  if (id.startsWith('ha:')) return `https://hearthis.at/${p[1]}/${p[2]}/`
   return `https://www.youtube.com/watch?v=${id}`
 }
 /** Sans accents ni majuscules, pour chercher dans une liste. */

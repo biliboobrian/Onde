@@ -13,14 +13,16 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Catalog(
     private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp,
+    private val hearthis: Hearthis,
     private val settings: Providers,
 ) {
-    private enum class Source { YouTube, SoundCloud, Audiomack, Bandcamp }
+    private enum class Source { YouTube, SoundCloud, Audiomack, Bandcamp, Hearthis }
 
     private val useYouTube get() = settings.youtube
     private val useSoundCloud get() = settings.soundcloud
     private val useAudiomack get() = settings.audiomack
     private val useBandcamp get() = settings.bandcamp
+    private val useHearthis get() = settings.hearthis
 
     /**
      * Résultats des fournisseurs, entrelacés : le premier de chacun, puis le deuxième, etc. Les concerts et
@@ -32,6 +34,7 @@ class Catalog(
             on(useSoundCloud && filter in SOUNDCLOUD_FILTERS) { soundcloud.search(query, filter) },
             on(useAudiomack && filter in AUDIOMACK_FILTERS) { audiomack.search(query, filter) },
             on(useBandcamp && filter in BANDCAMP_FILTERS) { bandcamp.search(query, filter) },
+            on(useHearthis && filter in HEARTHIS_FILTERS) { hearthis.search(query, filter) },
         )
         val live = wantsLive(query)
         return SearchResults(
@@ -49,6 +52,7 @@ class Catalog(
             "SoundCloud" -> soundcloud.playlist(url)
             "Audiomack" -> audiomack.playlist(url)
             "Bandcamp" -> bandcamp.playlist(url)
+            "hearthis.at" -> hearthis.playlist(url)
             else -> youtube.playlist(url)
         }
 
@@ -58,6 +62,7 @@ class Catalog(
      *
      * Audiomack ne donne que les autres titres du même artiste, et Bandcamp des titres d'albums recommandés :
      * ils ne complètent donc pas les radios parties d'ailleurs, mais les leurs se poursuivent chez YouTube et SoundCloud.
+     * Il en va de même pour hearthis.at, où un morceau précis se retrouve rarement.
      */
     suspend fun radio(track: Track): List<Track> {
         val here = sourceOf(track.id)
@@ -68,13 +73,15 @@ class Catalog(
     }
 
     private fun sourceOf(id: String) =
-        if (isSoundCloud(id)) Source.SoundCloud else if (isAudiomack(id)) Source.Audiomack else if (isBandcamp(id)) Source.Bandcamp else Source.YouTube
+        if (isSoundCloud(id)) Source.SoundCloud else if (isAudiomack(id)) Source.Audiomack else if (isBandcamp(id)) Source.Bandcamp
+        else if (isHearthis(id)) Source.Hearthis else Source.YouTube
 
     private fun enabled(source: Source) = when (source) {
         Source.YouTube -> useYouTube
         Source.SoundCloud -> useSoundCloud
         Source.Audiomack -> useAudiomack
         Source.Bandcamp -> useBandcamp
+        Source.Hearthis -> useHearthis
     }
 
     private suspend fun similar(id: String) = when (sourceOf(id)) {
@@ -82,6 +89,7 @@ class Catalog(
         Source.SoundCloud -> soundcloud.radio(id)
         Source.Audiomack -> audiomack.radio(id)
         Source.Bandcamp -> bandcamp.radio(id)
+        Source.Hearthis -> hearthis.radio(id)
     }
 
     /** Équivalents déjà cherchés ; chaîne vide quand il n'y en a pas. */
@@ -118,12 +126,14 @@ class Catalog(
                     on(useSoundCloud) { soundcloud.search(name, SearchFilter.Playlists).playlists },
                     on(useAudiomack) { audiomack.search(name, SearchFilter.Albums).playlists },
                     on(useBandcamp) { bandcamp.search(name, SearchFilter.Albums).playlists },
+                    on(useHearthis) { hearthis.search(name, SearchFilter.Playlists).playlists },
                 )).filter { mine(it.author) }
             }.orEmpty()
         }
         val picture = async {
             (if (useYouTube) optional { youtube.picture(name) } else null) ?: (if (useSoundCloud) optional { soundcloud.picture(name) } else null)
                 ?: (if (useAudiomack) optional { audiomack.picture(name) } else null) ?: (if (useBandcamp) optional { bandcamp.picture(name) } else null)
+                ?: (if (useHearthis) optional { hearthis.picture(name) } else null)
         }
         val related = async {
             val top = songs.await().firstOrNull() ?: return@async emptyList()
@@ -151,10 +161,12 @@ class Catalog(
         private val AUDIOMACK_FILTERS = setOf(SearchFilter.Songs, SearchFilter.Albums, SearchFilter.Playlists)
 
         private val BANDCAMP_FILTERS = setOf(SearchFilter.Songs, SearchFilter.Albums)
+        private val HEARTHIS_FILTERS = setOf(SearchFilter.Songs, SearchFilter.Playlists)
 
         /** Onglets de recherche utiles : ceux qu'au moins un fournisseur actif sait remplir. Les vidéos n'existent que sur YouTube. */
-        fun filters(youtube: Boolean, soundcloud: Boolean, audiomack: Boolean, bandcamp: Boolean): List<SearchFilter> = SearchFilter.entries.filter {
+        fun filters(youtube: Boolean, soundcloud: Boolean, audiomack: Boolean, bandcamp: Boolean, hearthis: Boolean = false): List<SearchFilter> = SearchFilter.entries.filter {
             youtube || (soundcloud && it in SOUNDCLOUD_FILTERS) || (audiomack && it in AUDIOMACK_FILTERS) || (bandcamp && it in BANDCAMP_FILTERS)
+                || (hearthis && it in HEARTHIS_FILTERS)
         }
     }
 }

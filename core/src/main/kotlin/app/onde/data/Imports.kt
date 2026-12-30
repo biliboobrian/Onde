@@ -12,7 +12,7 @@ import java.net.URLDecoder
 /** Titre décrit par un autre service, à retrouver sur YouTube. [duration] en secondes, 0 si inconnue. */
 data class SongRef(val title: String, val artist: String, val duration: Int)
 
-/** Playlist lue ailleurs : [tracks] si elle vient de YouTube, de SoundCloud, d'Audiomack ou de Bandcamp, [songs] sinon. */
+/** Playlist lue ailleurs : [tracks] si elle vient de YouTube, de SoundCloud, d'Audiomack, de Bandcamp ou de hearthis.at, [songs] sinon. */
 data class ImportedList(
     val name: String, val songs: List<SongRef> = emptyList(), val tracks: List<Track> = emptyList(), val truncated: Boolean = false,
 )
@@ -21,14 +21,15 @@ data class ImportedList(
 class ImportException(message: String) : IOException(message)
 
 /** Lit une playlist d'un autre service, à partir de son lien ou d'un fichier CSV. */
-class Imports(private val http: OkHttpClient, private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp) {
+class Imports(private val http: OkHttpClient, private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp, private val hearthis: Hearthis) {
     suspend fun fromLink(text: String): ImportedList {
-        val link = findLink(text) ?: throw ImportException("Colle le lien d'une playlist Deezer, Spotify, YouTube, SoundCloud, Audiomack ou Bandcamp")
+        val link = findLink(text) ?: throw ImportException("Colle le lien d'une playlist Deezer, Spotify, YouTube, SoundCloud, Audiomack, Bandcamp ou hearthis.at")
         val list = when (link) {
             is Link.YouTube -> youtube.playlist("https://www.youtube.com/playlist?list=${link.id}").let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.SoundCloud -> soundcloud.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.Audiomack -> audiomack.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.Bandcamp -> bandcamp.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
+            is Link.Hearthis -> hearthis.playlist(link.url).let { (info, tracks) -> ImportedList(info.name, tracks = tracks) }
             is Link.Short -> when (val target = expand(link.url)) {
                 is Link.Deezer -> deezer(target)
                 is Link.Spotify -> spotify(target)
@@ -87,6 +88,7 @@ sealed interface Link {
     data class SoundCloud(val url: String) : Link
     data class Audiomack(val url: String) : Link
     data class Bandcamp(val url: String) : Link
+    data class Hearthis(val url: String) : Link
     data class Short(val url: String) : Link
     data object NotAPlaylist : Link
 }
@@ -97,8 +99,9 @@ private val youtubeLink = Regex("https?://(?:www\\.|m\\.|music\\.)?(?:youtube\\.
 private val soundcloudLink = Regex("https?://(?:www\\.|m\\.)?soundcloud\\.com/[\\w-]+/sets/[\\w-]+")
 private val audiomackLink = Regex("https?://(?:www\\.)?audiomack\\.com/[\\w-]+/(?:album|playlist)/[\\w-]+")
 private val bandcampLink = Regex("https?://[\\w-]+\\.bandcamp\\.com/album/[\\w-]+")
+private val hearthisLink = Regex("https?://(?:www\\.)?hearthis\\.at/(?:[\\w.-]+/)?set/[\\w.-]+")
 private val shortLink = Regex("https?://(?:link\\.deezer\\.com|deezer\\.page\\.link|spotify\\.link|spotify\\.app\\.link)/[\\w/?=&%.-]+")
-private val knownSite = Regex("https?://(?:[a-z]+\\.)?(?:deezer\\.com|spotify\\.com|youtube\\.com|youtu\\.be|soundcloud\\.com|audiomack\\.com|bandcamp\\.com)/", RegexOption.IGNORE_CASE)
+private val knownSite = Regex("https?://(?:[a-z]+\\.)?(?:deezer\\.com|spotify\\.com|youtube\\.com|youtu\\.be|soundcloud\\.com|audiomack\\.com|bandcamp\\.com|hearthis\\.at)/", RegexOption.IGNORE_CASE)
 
 /** Trouve le lien dans un texte collé ou partagé, qui contient souvent une phrase autour. */
 fun findLink(text: String): Link? {
@@ -108,6 +111,7 @@ fun findLink(text: String): Link? {
     soundcloudLink.find(text)?.let { return Link.SoundCloud(it.value) }
     audiomackLink.find(text)?.let { return Link.Audiomack(it.value) }
     bandcampLink.find(text)?.let { return Link.Bandcamp(it.value) }
+    hearthisLink.find(text)?.let { return Link.Hearthis(it.value) }
     shortLink.find(text)?.let { return Link.Short(it.value) }
     return if (knownSite.containsMatchIn(text)) Link.NotAPlaylist else null
 }

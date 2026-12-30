@@ -4,7 +4,7 @@ Lecteur de musique Android (Kotlin, Jetpack Compose, Media3), à l'interface ins
 
 - Recherche de titres, vidéos, albums et playlists
 - YouTube et SoundCloud réunis : recherche, radios, playlists, cache et hors-ligne (hors titres SoundCloud réservés aux abonnés), chaque fournisseur pouvant être désactivé
-- Audiomack et Bandcamp en option (Réglages › Fournisseurs) : recherche, albums, cache et hors-ligne ; Audiomack par l'API de son site web, Bandcamp par NewPipeExtractor
+- Audiomack, Bandcamp et hearthis.at aussi, chacun pouvant être désactivé (Réglages › Fournisseurs) : recherche, albums ou playlists, cache et hors-ligne ; Audiomack par l'API de son site web, Bandcamp par NewPipeExtractor, hearthis.at par son API publique
 - Radios de titres similaires, à partir d'un titre ou d'une recherche, où les clips laissent place à leur version audio officielle
 - Playlists : création, réorganisation, import d'albums, mode hors-ligne
 - Import de playlists Deezer, Spotify et YouTube par leur lien, ou d'un fichier CSV

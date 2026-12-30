@@ -49,6 +49,43 @@ let waitingForMore = false
 let sleepTimer = 0
 let saveTimer = 0
 
+// --- Déblocage du second lecteur ---
+// Sur mobile, un lecteur ne peut démarrer seul que s'il a déjà été lancé par un geste : sans cela, le fondu
+// vers le titre suivant est refusé par le navigateur et la lecture s'arrête en silence.
+let primed = false
+/** Le navigateur a refusé le second lecteur : les titres s'enchaînent sans fondu jusqu'à son déblocage. */
+let fadeBlocked = false
+let silence: string | null = null
+function silentClip() {
+  if (silence) return silence
+  const samples = 2205
+  const v = new DataView(new ArrayBuffer(44 + samples * 2))
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)) }
+  text(0, 'RIFF'); v.setUint32(4, 36 + samples * 2, true); text(8, 'WAVEfmt '); v.setUint32(16, 16, true)
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true)
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, 'data'); v.setUint32(40, samples * 2, true)
+  return (silence = URL.createObjectURL(new Blob([v], { type: 'audio/wav' })))
+}
+/** À appeler quand la lecture démarre : si un geste de l'utilisateur est en cours, le lecteur au repos est débloqué. */
+function prime() {
+  const other = els[1 - active]
+  if (primed || fade !== null || other.getAttribute('src')) return
+  const clip = silentClip()
+  other.src = clip
+  other.play().then(() => { primed = true; fadeBlocked = false }).catch(() => {}).finally(() => {
+    if (other.getAttribute('src') === clip) { other.pause(); other.removeAttribute('src') }
+  })
+}
+/** Lance [a] ; si le navigateur refuse, l'écran l'indique au lieu d'afficher une lecture qui n'a pas lieu. */
+function start(a: HTMLAudioElement) {
+  a.play().catch(e => {
+    if (e?.name !== 'NotAllowedError' || a !== el()) return
+    player.loading = false
+    player.playing = false
+  })
+  prime()
+}
+
 // --- Volume homogène ---
 const lufs = new Map<string, number | null>()
 /** Même règle que l'app Android : tous les titres ramenés à -16 LUFS, sans jamais amplifier. */
@@ -125,7 +162,7 @@ function load(index: number, autoplay = true, at = 0) {
   player.loading = autoplay
   if (autoplay) {
     if (app.settings.equalizer) applyEq()
-    a.play().catch(() => {})
+    start(a)
   }
   trackChanged()
 }
@@ -133,6 +170,7 @@ function load(index: number, autoplay = true, at = 0) {
 function startFade(next: number) {
   const from = el()
   const fromLevel = from.volume
+  const previous = player.index
   active = 1 - active
   const to = el()
   const t = player.queue[next].track
@@ -141,7 +179,18 @@ function startFade(next: number) {
   marked = false
   to.src = audioUrl(t.id)
   to.volume = 0
-  to.play().catch(() => {})
+  to.play().catch(e => {
+    if (e?.name !== 'NotAllowedError' || el() !== to || player.index !== next) return
+    // Second lecteur refusé : le titre en cours va jusqu'au bout sur le premier, qui enchaînera lui-même.
+    if (fade !== null) { clearInterval(fade); fade = null }
+    to.removeAttribute('src')
+    active = 1 - active
+    from.volume = fromLevel
+    fadeBlocked = true
+    if (from.ended) return load(next)
+    player.index = previous
+    trackChanged()
+  })
   const started = performance.now()
   fade = window.setInterval(() => {
     const k = Math.min(1, (performance.now() - started) / (FADE * 1000))
@@ -193,7 +242,7 @@ async function extend() {
 
 function ended() {
   if (player.sleep === 'end') { setSleep(null); player.playing = false; return }
-  if (player.repeat === 2) { el().currentTime = 0; el().play().catch(() => {}); return }
+  if (player.repeat === 2) { el().currentTime = 0; start(el()); return }
   const next = nextIndex()
   if (next !== null) return load(next)
   player.playing = false
@@ -236,7 +285,7 @@ els.forEach((a, i) => {
     }
     const left = a.duration - a.currentTime
     const next = nextIndex()
-    if (app.settings.crossfade && fade === null && next !== null && player.repeat !== 2 && player.sleep !== 'end'
+    if (app.settings.crossfade && !fadeBlocked && fade === null && next !== null && player.repeat !== 2 && player.sleep !== 'end'
       && a.duration > 30 && left <= FADE && left > 0.5 && !a.paused) startFade(next)
     if (Math.floor(a.currentTime) % 5 === 0) save()
   })
@@ -319,7 +368,7 @@ export function toggle() {
   // File restaurée à l'ouverture, ou terminée : le titre n'est pas encore chargé.
   if (!a.getAttribute('src')) load(player.index, true, player.position)
   else if (a.ended) load(0)
-  else a.play().catch(() => {})
+  else start(a)
 }
 
 export function next() { const n = nextIndex(); if (n !== null) load(n) }

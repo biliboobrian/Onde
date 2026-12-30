@@ -40,13 +40,15 @@ class Settings(context: Context) {
     /** Fournisseurs interrogés par les recherches et les radios ; au moins un reste actif. */
     val youtube = bool("youtube", true)
     val soundcloud = bool("soundcloud", true)
-    val audiomack = bool("audiomack", false)
-    val bandcamp = bool("bandcamp", false)
+    val audiomack = bool("audiomack", true)
+    val bandcamp = bool("bandcamp", true)
+    val hearthis = bool("hearthis", true)
     val providers = object : Providers {
         override val youtube get() = this@Settings.youtube.value
         override val soundcloud get() = this@Settings.soundcloud.value
         override val audiomack get() = this@Settings.audiomack.value
         override val bandcamp get() = this@Settings.bandcamp.value
+        override val hearthis get() = this@Settings.hearthis.value
     }
     /** Clé et secret que le site d'Audiomack publie dans ses scripts, relus s'ils sont refusés. */
     var audiomackKeys: Pair<String, String>?

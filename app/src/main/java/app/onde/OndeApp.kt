@@ -5,6 +5,7 @@ import androidx.room.Room
 import app.onde.data.Audiomack
 import app.onde.data.AutoBackup
 import app.onde.data.Bandcamp
+import app.onde.data.Hearthis
 import app.onde.data.Catalog
 import app.onde.data.Db
 import app.onde.data.Imports
@@ -57,8 +58,9 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val soundcloud by lazy { SoundCloud(http) }
     val audiomack by lazy { Audiomack(http, { settings.audiomackKeys }, { settings.audiomackKeys = it }) }
     val bandcamp by lazy { Bandcamp(http) }
-    val imports by lazy { Imports(http, youtube, soundcloud, audiomack, bandcamp) }
-    val catalog by lazy { Catalog(youtube, soundcloud, audiomack, bandcamp, settings.providers) }
+    val hearthis by lazy { Hearthis(http) }
+    val imports by lazy { Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis) }
+    val catalog by lazy { Catalog(youtube, soundcloud, audiomack, bandcamp, hearthis, settings.providers) }
     val radios by lazy { Radios(catalog) { library.blockedKeys() } }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }

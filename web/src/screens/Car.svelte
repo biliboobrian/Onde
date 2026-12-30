@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { get, type Track } from '../lib/api'
+  import { formatTime, get, type Track } from '../lib/api'
   import { cached } from '../lib/cache.svelte'
   import { playPlaylist, ui } from '../lib/nav.svelte'
-  import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, toggle } from '../lib/player.svelte'
+  import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, seek, toggle } from '../lib/player.svelte'
   import { app, attempt, toast, toggleLike } from '../lib/store.svelte'
   import { listen, voiceAvailable } from '../lib/voice'
   import Cover from '../ui/Cover.svelte'
@@ -14,6 +14,8 @@
   let height = $state(window.innerHeight)
   let listening = $state(false)
   const t = $derived(currentTrack())
+  let dragging = $state<number | null>(null)
+  const position = $derived(dragging ?? player.position)
   const perPage = $derived(Math.max(2, Math.floor((height - 190) / 92)))
   const rows = $derived(page === 'playlists' ? app.playlists.filter(p => p.id !== app.mixId && p.count > 0).map(p => ({ label: p.name, detail: `${p.count} titres`, run: () => playPlaylist(p.id, true) }))
     : app.moods.map(m => ({ label: m.name, detail: 'Radio', run: () => radioForStyle(m.name, m.seeds) })))
@@ -73,6 +75,15 @@
             <p class="two-lines" style="font-size: 30px; font-weight: 700">{t.title}</p>
             <p class="muted ellipsis" style="font-size: 22px">{t.artist}</p>
           </div>
+          <div>
+            <input class="seek" type="range" aria-label="Position dans le titre" min="0" max={Math.max(1, player.duration)} step="1" value={position}
+              style="--fill: {(position / Math.max(1, player.duration)) * 100}%"
+              oninput={e => { dragging = Number(e.currentTarget.value) }}
+              onchange={e => { seek(Number(e.currentTarget.value)); dragging = null }} />
+            <div class="row muted" style="justify-content: space-between; font-size: 18px">
+              <span>{formatTime(position)}</span><span>{formatTime(player.duration)}</span>
+            </div>
+          </div>
           <div class="row" style="justify-content: space-between">
             <button class="big-btn" aria-label="Titre précédent" onclick={previous}><Icon name="previous" size={52} /></button>
             <button class="big-btn play" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>
@@ -118,6 +129,12 @@
   .art { align-self: center; width: min(70vw, 38dvh); display: flex; }
   .art :global(.cover) { width: 100%; border-radius: 24px; }
   .side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .seek { height: 56px; touch-action: none; }
+  .seek::-webkit-slider-runnable-track { height: 20px; border-radius: 10px; }
+  .seek::-moz-range-track { height: 20px; border-radius: 10px; }
+  .seek::-moz-range-progress { height: 20px; border-radius: 10px; }
+  .seek::-webkit-slider-thumb { width: 40px; height: 40px; margin-top: -10px; }
+  .seek::-moz-range-thumb { width: 40px; height: 40px; }
   .list { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .line { height: 80px; flex: none; border-radius: 24px; background: var(--surface2); display: flex; align-items: center; gap: 16px; padding: 0 28px; font-size: 24px; font-weight: 600; }
   @media (orientation: landscape) {

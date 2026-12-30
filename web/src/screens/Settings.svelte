@@ -15,7 +15,7 @@
   const s = $derived(app.settings)
   const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} Go` : `${Math.round(bytes / 1024 ** 2)} Mo`)
   const day = (ms: number) => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
-  const providers = [['youtube', 'YouTube Music'], ['soundcloud', 'SoundCloud'], ['audiomack', 'Audiomack'], ['bandcamp', 'Bandcamp']] as const
+  const providers = [['youtube', 'YouTube Music'], ['soundcloud', 'SoundCloud'], ['audiomack', 'Audiomack'], ['bandcamp', 'Bandcamp'], ['hearthis', 'hearthis.at']] as const
 
   // --- Stockage ---
   const storageDetail = $derived(!device.storage ? 'Rien de nouveau ne s\'enregistre sur cet appareil'
@@ -114,7 +114,7 @@
       </select></label>
     <label class="setting" class:off={!device.storage}><span class="grow">Titres préchargés<span class="muted small" style="display: block">Nombre de titres à venir téléchargés d'avance</span></span>
       <select class="field" disabled={!device.storage} value={device.prefetchCount} onchange={e => setDevice('prefetchCount', Number(e.currentTarget.value))}>
-        {#each [0, 2, 5, 10, 20] as n}<option value={n}>{n}</option>{/each}
+        {#each [0, 2, 5] as n}<option value={n}>{n}</option>{/each}
       </select></label>
     <div class="setting"><span class="grow">{size(usage.bytes)} sur cet appareil<span class="muted small" style="display: block">dont {size(usage.pinnedBytes)} gardés hors-ligne{usage.downloading ? ' · téléchargement en cours' : ''}</span></span>
       <button class="btn text" onclick={async () => { await clearCache(); toast('Cache vidé : les titres hors-ligne sont restés') }}>Vider</button></div>
@@ -141,6 +141,10 @@
     <input type="file" accept=".json,application/json" hidden onchange={e => importBackup(e.currentTarget.files?.[0])} /></label>
   <button class="item" onclick={() => { ui.sheet = { kind: 'import' } }}><Icon name="link" /><span class="grow">Importer une playlist (lien ou CSV)</span></button>
   <button class="item" onclick={clearHistory}><Icon name="trash" /><span class="grow">Effacer l'historique d'écoute</span></button>
+
+  <div class="label">Application Android</div>
+  <a class="item" style="color: inherit; text-decoration: none" href="https://github.com/biliboobrian/Onde/releases/latest" target="_blank" rel="noopener">
+    <Icon name="install" /><span class="grow">Télécharger Onde pour Android<span class="muted small" style="display: block">Le fichier APK de la dernière version, sur GitHub</span></span></a>
 
   <p class="pad muted small" style="padding-block: 24px; text-align: center">Onde web</p>
   {/if}

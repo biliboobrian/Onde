@@ -25,8 +25,9 @@ interface Providers {
     val soundcloud: Boolean
     val audiomack: Boolean
     val bandcamp: Boolean
+    val hearthis: Boolean
 }
 
-/** Un identifiant de titre lisible : les 11 caractères d'une vidéo YouTube, « sc:artiste:titre » pour SoundCloud, « bc:artiste:titre » pour Bandcamp, ou « am:numéro:artiste:titre » pour Audiomack. */
+/** Un identifiant de titre lisible : les 11 caractères d'une vidéo YouTube, « sc:artiste:titre » pour SoundCloud, « bc:artiste:titre » pour Bandcamp, « ha:artiste:titre » pour hearthis.at, ou « am:numéro:artiste:titre » pour Audiomack. */
 fun isTrackId(id: String) =
-    Regex("[\\w-]{11}").matches(id) || Regex("(sc|bc):[^:\\s]+:[^:\\s]+").matches(id) || Regex("am:\\d+:[^:\\s]+:[^:\\s]+").matches(id)
+    Regex("[\\w-]{11}").matches(id) || Regex("(sc|bc|ha):[^:\\s]+:[^:\\s]+").matches(id) || Regex("am:\\d+:[^:\\s]+:[^:\\s]+").matches(id)

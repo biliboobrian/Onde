@@ -2,13 +2,13 @@ import { SvelteSet } from 'svelte/reactivity'
 import { get, post, put, del, session, type Mood, type Playlist, type Track, type User } from './api'
 
 export interface Settings {
-  youtube: boolean; soundcloud: boolean; audiomack: boolean; bandcamp: boolean
+  youtube: boolean; soundcloud: boolean; audiomack: boolean; bandcamp: boolean; hearthis: boolean
   autoplay: boolean; crossfade: boolean; evenVolume: boolean; equalizer: boolean; eqGains: number[]
   theme: 'system' | 'dark' | 'light'; amoled: boolean; coverColors: boolean
   dailyMix: boolean; keepLikedOffline: boolean; offlineFallback: boolean; searches: string[]
 }
 const defaults: Settings = {
-  youtube: true, soundcloud: true, audiomack: false, bandcamp: false,
+  youtube: true, soundcloud: true, audiomack: true, bandcamp: true, hearthis: true,
   autoplay: true, crossfade: true, evenVolume: true, equalizer: false, eqGains: [0, 0, 0, 0, 0],
   theme: 'dark', amoled: false, coverColors: true, dailyMix: true, keepLikedOffline: false, offlineFallback: true, searches: [],
 }
@@ -20,6 +20,8 @@ export const device = $state({
   /** Faux : plus rien ne s'enregistre sur cet appareil. Se change par setStorage, dans cache.svelte.ts. */
   storage: localStorage.getItem('storage') !== '0',
 })
+// Les choix 10 et 20 n'existent plus : les appareils qui les avaient passent à 5.
+if (device.prefetchCount > 5) { device.prefetchCount = 5; localStorage.setItem('prefetchCount', '5') }
 export function setDevice(key: 'cacheLimitMb' | 'prefetchCount', value: number) { device[key] = value; localStorage.setItem(key, String(value)) }
 
 export const app = $state({
@@ -102,7 +104,7 @@ export async function start() {
 export async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   app.settings[key] = value
   await attempt(() => put('/api/settings', { [key]: value }))
-  if (key === 'keepLikedOffline' || ['youtube', 'soundcloud', 'audiomack', 'bandcamp'].includes(key)) loadState()
+  if (key === 'keepLikedOffline' || ['youtube', 'soundcloud', 'audiomack', 'bandcamp', 'hearthis'].includes(key)) loadState()
 }
 
 export function changed() { app.version++; loadState() }

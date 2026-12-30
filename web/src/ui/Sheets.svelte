@@ -166,7 +166,7 @@
 {:else if s?.kind === 'import'}
   <Sheet title="Importer une playlist">
     <form class="pad" style="display: flex; flex-direction: column; gap: 12px" onsubmit={e => { e.preventDefault(); importLink() }}>
-      <p class="muted small">Colle le lien d'une playlist ou d'un album (Deezer, Spotify, YouTube, SoundCloud, Audiomack ou Bandcamp) : Onde retrouve chaque titre chez tes fournisseurs.</p>
+      <p class="muted small">Colle le lien d'une playlist ou d'un album (Deezer, Spotify, YouTube, SoundCloud, Audiomack, Bandcamp ou hearthis.at) : Onde retrouve chaque titre chez tes fournisseurs.</p>
       <input class="field" bind:value={link} placeholder="https://…" inputmode="url" />
       <button class="btn" disabled={busy || !link.trim()}>{busy ? 'Lecture de la liste…' : 'Importer ce lien'}</button>
       <p class="muted small" style="padding-top: 8px">Ou choisis un fichier CSV exporté d'un autre service (une ligne par titre).</p>

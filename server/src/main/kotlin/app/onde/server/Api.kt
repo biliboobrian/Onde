@@ -105,8 +105,8 @@ private fun Ctx.playlist(): Long = path("id").toLong().also { if (!app.db.owns(u
 
 private fun User.json() = JSONObject().put("id", id).put("name", name).put("admin", admin)
 
-private val coverHosts = listOf("ytimg.com", "googleusercontent.com", "ggpht.com", "sndcdn.com", "audiomack.com", "bcbits.com")
-private val playlistHosts = listOf("youtube.com", "soundcloud.com", "audiomack.com", "bandcamp.com")
+private val coverHosts = listOf("ytimg.com", "googleusercontent.com", "ggpht.com", "sndcdn.com", "audiomack.com", "bcbits.com", "hearthis.at")
+private val playlistHosts = listOf("youtube.com", "soundcloud.com", "audiomack.com", "bandcamp.com", "hearthis.at")
 private fun String.isUnder(hosts: List<String>) = hosts.any { this == it || endsWith(".$it") }
 
 fun Route.api(onde: Onde) {
@@ -157,7 +157,7 @@ fun Route.api(onde: Onde) {
             .put("blocked", JSONArray(db.blocked(user.id).map { JSONObject().put("key", it.key).put("label", it.label) }))
             .put("mixId", db.query("SELECT mix_id FROM users WHERE id = ?", user.id) { it.getLong(1) }.first())
             .put("importing", db.wantedCount(user.id)).put("preparing", user.id in app.jobs.preparing)
-            .put("filters", JSONArray(Catalog.filters(p.youtube, p.soundcloud, p.audiomack, p.bandcamp).map { JSONObject().put("id", it.name).put("label", it.label) }))
+            .put("filters", JSONArray(Catalog.filters(p.youtube, p.soundcloud, p.audiomack, p.bandcamp, p.hearthis).map { JSONObject().put("id", it.name).put("label", it.label) }))
             .put("notices", JSONArray(app.takeNotices(user.id)))
     }
     on(HttpMethod.Put, "/api/settings") {

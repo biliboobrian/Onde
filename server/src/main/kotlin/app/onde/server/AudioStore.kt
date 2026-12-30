@@ -2,11 +2,13 @@ package app.onde.server
 
 import app.onde.data.Audiomack
 import app.onde.data.Bandcamp
+import app.onde.data.Hearthis
 import app.onde.data.SoundCloud
 import app.onde.data.USER_AGENT
 import app.onde.data.YouTube
 import app.onde.data.isAudiomack
 import app.onde.data.isBandcamp
+import app.onde.data.isHearthis
 import app.onde.data.isSoundCloud
 import app.onde.data.sourceName
 import kotlinx.coroutines.CompletableDeferred
@@ -41,6 +43,7 @@ class Audio(val file: File, val size: Long, val mime: String, val available: sus
 class AudioStore(
     private val dir: File, private val db: Db, private val http: OkHttpClient, private val limit: Long,
     private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp,
+    private val hearthis: Hearthis,
     private val scope: CoroutineScope,
 ) {
     private class Download(val file: File) {
@@ -150,7 +153,7 @@ class AudioStore(
         }
     }
 
-    /** YouTube bride les longs téléchargements, d'où la lecture par morceaux ; Audiomack et Bandcamp se lisent de la même façon. */
+    /** YouTube bride les longs téléchargements, d'où la lecture par morceaux ; Audiomack, Bandcamp et hearthis.at se lisent de la même façon. */
     private fun chunks(id: String, d: Download, write: (ByteArray, Int) -> Unit) {
         var position = 0L
         var total = Long.MAX_VALUE
@@ -161,6 +164,7 @@ class AudioStore(
                 val url = when {
                     isAudiomack(id) -> audiomack.audio(id, null, true).url
                     isBandcamp(id) -> bandcamp.audio(id, null).url
+                    isHearthis(id) -> hearthis.audio(id, null).url
                     else -> youtube.audio(id, null, highQuality = true, mp4 = true).url
                 }
                 val last = minOf(position + CHUNK, total) - 1
@@ -178,7 +182,8 @@ class AudioStore(
                 }
                 r.close()
                 // URL expirée : on en redemande une.
-                if (isAudiomack(id)) audiomack.forgetAudio(id) else if (isBandcamp(id)) bandcamp.forgetAudio(id) else youtube.forgetAudio(id)
+                if (isAudiomack(id)) audiomack.forgetAudio(id) else if (isBandcamp(id)) bandcamp.forgetAudio(id)
+                else if (isHearthis(id)) hearthis.forgetAudio(id) else youtube.forgetAudio(id)
                 if (++failure == 2) throw IOException("${sourceName(id)} a répondu ${r.code}")
             }
         }

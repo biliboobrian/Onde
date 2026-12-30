@@ -2,6 +2,7 @@ package app.onde.server
 
 import app.onde.data.Audiomack
 import app.onde.data.Bandcamp
+import app.onde.data.Hearthis
 import app.onde.data.Catalog
 import app.onde.data.Imports
 import app.onde.data.Providers
@@ -42,12 +43,13 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
     /** Clé et secret que le site d'Audiomack publie dans ses scripts, relus s'ils sont refusés. */
     val audiomack = Audiomack(http, { meta("audiomackKey")?.let { key -> meta("audiomackSecret")?.let { key to it } } }, { setMeta("audiomackKey", it?.first); setMeta("audiomackSecret", it?.second) })
     val bandcamp = Bandcamp(http)
-    val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp)
+    val hearthis = Hearthis(http)
+    val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis)
     /** Taille que le cache audio ne dépasse pas, en octets. */
     val cacheLimit = cacheLimitMb * 1024 * 1024
     /** Dossier des fichiers audio : dans les données, sauf s'il est placé ailleurs (un autre disque, par exemple). */
     val audioDir = audioDir ?: File(data, "audio")
-    val audio = AudioStore(this.audioDir, db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, scope)
+    val audio = AudioStore(this.audioDir, db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, hearthis, scope)
     val auth = Auth(db, setupToken)
     val jobs = Jobs(this)
 
@@ -64,17 +66,18 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
 
     /** Fournisseurs que le compte a activés ; YouTube si tout est décoché. */
     fun providers(user: Long): Providers = settings(user).let { s ->
-        val sc = s.optBoolean("soundcloud", true); val am = s.optBoolean("audiomack", false); val bc = s.optBoolean("bandcamp", false)
-        val yt = s.optBoolean("youtube", true) || !(sc || am || bc)
+        val sc = s.optBoolean("soundcloud", true); val am = s.optBoolean("audiomack", true); val bc = s.optBoolean("bandcamp", true)
+        val ha = s.optBoolean("hearthis", true)
+        val yt = s.optBoolean("youtube", true) || !(sc || am || bc || ha)
         object : Providers {
-            override val youtube = yt; override val soundcloud = sc; override val audiomack = am; override val bandcamp = bc
+            override val youtube = yt; override val soundcloud = sc; override val audiomack = am; override val bandcamp = bc; override val hearthis = ha
         }
     }
 
     /** Un catalogue par combinaison de fournisseurs, partagé entre les comptes qui ont fait le même choix. */
     fun catalog(user: Long): Catalog = providers(user).let { p ->
-        val mask = (if (p.youtube) 1 else 0) or (if (p.soundcloud) 2 else 0) or (if (p.audiomack) 4 else 0) or (if (p.bandcamp) 8 else 0)
-        catalogs.getOrPut(mask) { Catalog(youtube, soundcloud, audiomack, bandcamp, p) }
+        val mask = (if (p.youtube) 1 else 0) or (if (p.soundcloud) 2 else 0) or (if (p.audiomack) 4 else 0) or (if (p.bandcamp) 8 else 0) or (if (p.hearthis) 16 else 0)
+        catalogs.getOrPut(mask) { Catalog(youtube, soundcloud, audiomack, bandcamp, hearthis, p) }
     }
 
     fun radios(user: Long) = Radios(catalog(user)) { db.blockedKeys(user) }
