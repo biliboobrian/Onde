@@ -29,6 +29,14 @@ class Catalog(
      * les festivals ne sont proposés que si [query] les demande.
      */
     suspend fun search(query: String, filter: SearchFilter): SearchResults {
+        // Les titres longs ne sont écartés nulle part : ils quittent l'onglet des titres pour le leur, où les
+        // concerts et les sets ont toute leur place.
+        if (filter == SearchFilter.Long) return SearchResults(interleave(all(
+            on(useYouTube) { youtube.search(query, SearchFilter.Long).tracks },
+            on(useSoundCloud) { soundcloud.search(query, SearchFilter.Songs).tracks },
+            on(useAudiomack) { audiomack.search(query, SearchFilter.Songs).tracks },
+            on(useHearthis) { hearthis.search(query, SearchFilter.Songs).tracks },
+        ).map { tracks -> tracks.filter { it.isLong() } }).distinctBy { it.id })
         val found = all(
             on(useYouTube) { youtube.search(query, filter) },
             on(useSoundCloud && filter in SOUNDCLOUD_FILTERS) { soundcloud.search(query, filter) },
@@ -38,7 +46,7 @@ class Catalog(
         )
         val live = wantsLive(query)
         return SearchResults(
-            interleave(found.map { it.tracks }).distinctBy { it.id }.filter { live || !it.isLive() },
+            interleave(found.map { it.tracks }).distinctBy { it.id }.filter { (live || !it.isLive()) && (filter != SearchFilter.Songs || !it.isLong()) },
             interleave(found.map { it.playlists }).filter { live || !looksLive(it.name, it.author) },
         )
     }
@@ -165,7 +173,9 @@ class Catalog(
 
         /** Onglets de recherche utiles : ceux qu'au moins un fournisseur actif sait remplir. Les vidéos n'existent que sur YouTube. */
         fun filters(youtube: Boolean, soundcloud: Boolean, audiomack: Boolean, bandcamp: Boolean, hearthis: Boolean = false): List<SearchFilter> = SearchFilter.entries.filter {
-            youtube || (soundcloud && it in SOUNDCLOUD_FILTERS) || (audiomack && it in AUDIOMACK_FILTERS) || (bandcamp && it in BANDCAMP_FILTERS)
+            // Bandcamp ne donne pas la durée des titres dans sa recherche : il ne peut pas remplir les titres longs.
+            if (it == SearchFilter.Long) youtube || soundcloud || audiomack || hearthis
+            else youtube || (soundcloud && it in SOUNDCLOUD_FILTERS) || (audiomack && it in AUDIOMACK_FILTERS) || (bandcamp && it in BANDCAMP_FILTERS)
                 || (hearthis && it in HEARTHIS_FILTERS)
         }
     }

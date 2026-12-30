@@ -40,13 +40,12 @@ class Hearthis(private val http: OkHttpClient) {
     private val sources = ConcurrentHashMap<String, AudioSource>()
 
     /**
-     * Titres ou playlists : hearthis.at n'a ni vidéos ni albums. Les sets de DJ et les mix, qui durent souvent
-     * plus d'une heure et pèsent des dizaines de Mo dans le cache, sont écartés : seuls les titres de la durée
-     * d'un morceau sont proposés. Une playlist ouverte par son adresse garde tous ses titres.
+     * Titres ou playlists : hearthis.at n'a ni vidéos ni albums. Les sets de DJ, très nombreux ici, sont rendus
+     * avec le reste : c'est le catalogue qui les range dans l'onglet des titres longs.
      */
     suspend fun search(query: String, filter: SearchFilter): SearchResults = io {
         when (filter) {
-            SearchFilter.Songs -> SearchResults(tracks = find(query, "tracks", 40).mapNotNull { track(it) }.filter { it.isSong() }.distinctBy { it.id }.take(20))
+            SearchFilter.Songs -> SearchResults(tracks = find(query, "tracks", 40).mapNotNull { track(it) }.distinctBy { it.id })
             SearchFilter.Playlists -> SearchResults(playlists = find(query, "playlists").mapNotNull { list(it) })
             else -> SearchResults()
         }

@@ -32,6 +32,8 @@ enum class SearchFilter(val label: String, val key: String) {
     Videos("Vidéos", "music_videos"),
     Albums("Albums", "music_albums"),
     Playlists("Playlists", "music_playlists"),
+    /** Sets de DJ, albums entiers, concerts : les titres de plus de 12 minutes, cherchés parmi toutes les vidéos. */
+    Long("Titres longs", "videos"),
 }
 
 data class RemotePlaylist(val url: String, val name: String, val author: String, val cover: String)
@@ -160,6 +162,9 @@ class YouTube(private val http: OkHttpClient) {
 
 /** Écarte des radios les lives, compilations et podcasts. */
 fun Track.isSong() = duration in 45..15 * 60
+
+/** Plus de 12 minutes : un set, un album entier ou un concert, rangé dans l'onglet « Titres longs » de la recherche. */
+fun Track.isLong() = duration > 12 * 60
 
 private fun String.cleanArtist() = removeSuffix(" - Topic").trim()
 
