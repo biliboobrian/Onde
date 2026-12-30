@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { get, q, type Remote, type Track } from '../lib/api'
-  import { openRemote, playFrom, search as s } from '../lib/nav.svelte'
+  import { get, q, sourceName, type Remote, type Track } from '../lib/api'
+  import { openArtist, openRemote, playFrom, search as s } from '../lib/nav.svelte'
   import { player, radioForQuery } from '../lib/player.svelte'
   import { addSearch, app, attempt, saveSetting, toast } from '../lib/store.svelte'
   import { listen, voiceAvailable } from '../lib/voice'
   import Cover from '../ui/Cover.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Media from '../ui/Media.svelte'
   import TrackRow from '../ui/TrackRow.svelte'
 
   let suggestions = $state<string[]>([])
@@ -13,6 +14,18 @@
   let listening = $state(false)
   let timer = 0
   let run = 0
+
+  type Found = { tracks: Track[]; playlists: Remote[] }
+  /** « Caravan Palace », « caravanpalace » et « CaravanPalaceVEVO » se valent. */
+  const key = (name: string) => name.normalize('NFD').toLowerCase().replace(/ - topic$/, '').replace(/[^\p{L}\p{N}]/gu, '').replace(/vevo$/, '')
+  /** L'artiste que la recherche nomme, s'il signe l'un des premiers titres trouvés. */
+  const artist = $derived.by(() => {
+    if (s.filter !== 'Songs' || !s.done) return null
+    const wanted = key(s.done)
+    const t = wanted ? s.tracks.slice(0, 8).find(t => key(t.artist) === wanted) : undefined
+    return t ? { name: t.artist.replace(/ - Topic$/, ''), cover: t.cover } : null
+  })
+  const detail = (p: Remote) => [p.author, sourceName(p.url)].filter(Boolean).join(' · ')
 
   function typed() {
     clearTimeout(timer)
@@ -33,13 +46,18 @@
     ;(document.activeElement as HTMLElement | null)?.blur()
     const mine = ++run
     s.loading = true
-    const r = await attempt(() => get<{ tracks: Track[]; playlists: Remote[] }>(`/api/search?q=${q(text)}&filter=${filter}`))
+    // Avec les titres, les albums du même nom : ils arrivent quand ils peuvent, sans retarder les titres.
+    const albums = filter === 'Songs' && app.filters.some(f => f.id === 'Albums')
+      ? get<Found>(`/api/search?q=${q(text)}&filter=Albums`).then(a => a.playlists, () => [] as Remote[]) : Promise.resolve([] as Remote[])
+    const r = await attempt(() => get<Found>(`/api/search?q=${q(text)}&filter=${filter}`))
     if (mine !== run) return
     s.loading = false
     if (!r) return
     s.tracks = r.tracks
     s.playlists = r.playlists
+    s.albums = []
     s.done = text
+    albums.then(a => { if (mine === run) s.albums = a })
     addSearch(text)
   }
 
@@ -90,13 +108,21 @@
         {#if player.radioLoading}<span class="spinner"></span>{:else}<Icon name="radio" />{/if}
         <span class="grow">Lancer une radio « {s.done} »</span>
       </button>
-      {#each s.playlists as p (p.url)}
-        <button class="track" onclick={() => openRemote(p.url)}>
-          <Cover src={p.cover} icon="queue" />
-          <span class="grow"><span class="name ellipsis">{p.name}</span><span class="sub muted small ellipsis">{p.author}</span></span>
+      {#if artist}
+        <button class="track" onclick={() => openArtist(artist.name)}>
+          <Cover src={artist.cover} round icon="person" />
+          <span class="grow"><span class="name ellipsis">{artist.name}</span><span class="sub muted small ellipsis">Artiste · titres et albums</span></span>
           <Icon name="right" size={20} />
         </button>
-      {/each}
+      {/if}
+      {#if s.filter === 'Songs' && s.albums.length > 0}
+        <div class="section"><h2 class="grow">Albums</h2><button class="btn text" onclick={() => submit(s.done, 'Albums')}>Tout voir</button></div>
+        <div class="shelf">{#each s.albums.slice(0, 12) as p (p.url)}<Media cover={p.cover} title={p.name} subtitle={detail(p)} icon="queue" onclick={() => openRemote(p.url)} />{/each}</div>
+        {#if s.tracks.length > 0}<div class="section"><h2>Titres</h2></div>{/if}
+      {/if}
+      {#if s.playlists.length > 0}
+        <div class="grid covers">{#each s.playlists as p (p.url)}<Media cover={p.cover} title={p.name} subtitle={detail(p)} icon="queue" onclick={() => openRemote(p.url)} />{/each}</div>
+      {/if}
       {#each s.tracks as t, i (t.id)}<TrackRow track={t} onclick={() => playFrom(s.tracks, i)} />{/each}
       {#if !s.loading && s.tracks.length === 0 && s.playlists.length === 0}
         <div class="message"><p class="muted">Rien trouvé pour « {s.done} ».</p></div>
@@ -104,3 +130,9 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  /* En grille, chaque pochette prend toute la largeur de sa case. */
+  .covers :global(.media) { width: 100%; }
+  .covers :global(.media .cover) { width: 100%; }
+</style>

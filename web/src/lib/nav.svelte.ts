@@ -19,7 +19,7 @@ function parse() {
 
 export const ui = $state({ route: parse(), sheet: null as Sheet, player: false, car: false })
 /** La recherche survit aux allers-retours entre les écrans. */
-export const search = $state({ query: '', filter: 'Songs', tracks: [] as Track[], playlists: [] as Remote[], done: '', loading: false })
+export const search = $state({ query: '', filter: 'Songs', tracks: [] as Track[], playlists: [] as Remote[], albums: [] as Remote[], done: '', loading: false })
 
 window.addEventListener('hashchange', () => { ui.route = parse(); ui.sheet = null; ui.player = false })
 // Le bouton retour du téléphone referme le lecteur plein écran au lieu de quitter l'écran.

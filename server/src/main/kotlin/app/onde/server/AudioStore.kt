@@ -181,10 +181,12 @@ class AudioStore(
                     break
                 }
                 r.close()
-                // URL expirée : on en redemande une.
+                // URL expirée, ou refus passager du fournisseur (YouTube répond parfois 403 sans raison durable) :
+                // on en redemande une, en laissant un peu plus de temps à chaque essai.
                 if (isAudiomack(id)) audiomack.forgetAudio(id) else if (isBandcamp(id)) bandcamp.forgetAudio(id)
                 else if (isHearthis(id)) hearthis.forgetAudio(id) else youtube.forgetAudio(id)
-                if (++failure == 2) throw IOException("${sourceName(id)} a répondu ${r.code}")
+                if (++failure == RETRIES) throw IOException("${sourceName(id)} a répondu ${r.code}")
+                Thread.sleep(1000L * failure * failure)
             }
         }
     }
@@ -329,7 +331,7 @@ class AudioStore(
         if (removed > 0) db.event("evict", null, "Cache plein : $removed titre${if (removed > 1) "s" else ""} retiré${if (removed > 1) "s" else ""} (${megabytes(freed)})")
     }
 
-    private companion object { const val CHUNK = 1024L * 1024 }
+    private companion object { const val CHUNK = 1024L * 1024; const val RETRIES = 4 }
 }
 
 fun megabytes(bytes: Long) = "%.1f Mo".format(bytes / 1048576.0)
