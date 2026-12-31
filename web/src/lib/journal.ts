@@ -23,7 +23,7 @@ async function flush() {
   sending = true
   const sent = lines.length
   try {
-    const r = await fetch('/api/journal', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }) })
+    const r = await fetch('/api/journal', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-Onde': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }) })
     if (r.ok) {
       lines = lines.slice(sent)
       localStorage.setItem('journal', JSON.stringify(lines))
