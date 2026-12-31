@@ -184,11 +184,6 @@ fun Route.api(onde: Onde) {
         db.markPlayed(user.id, track)
         app.audio.touch(track.id)
     }
-    // Journal de lecture d'un appareil, recopié dans celui du serveur pour comprendre une panne à distance.
-    on(HttpMethod.Post, "/api/journal") {
-        val lines = body().getJSONArray("lines")
-        for (i in 0 until minOf(lines.length(), 300)) log.info("journal {} : {}", user.name, lines.getString(i).take(300))
-    }
     on(HttpMethod.Post, "/api/blocked") {
         val b = body()
         val track = b.getJSONObject("track").toTrack()

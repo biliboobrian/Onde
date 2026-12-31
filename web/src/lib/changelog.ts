@@ -3,6 +3,7 @@
  * affiché dans les réglages : elle doit porter celui de l'étiquette `web-vX.Y.Z` qui publie le site.
  */
 export const CHANGELOG: { version: string; changes: string[] }[] = [
+  { version: '1.0.16', changes: ['Le journal de lecture, qui a servi à trouver la panne d\'enchaînement, est retiré'] },
   { version: '1.0.15', changes: ['Écran éteint ou app en arrière-plan : le fondu vers le titre suivant n\'est plus coupé par le navigateur, et s\'il l\'est quand même le titre suivant s\'enchaîne sans fondu'] },
   { version: '1.0.14', changes: ['Le journal de lecture arrive bien au serveur'] },
   { version: '1.0.13', changes: [
@@ -45,5 +46,6 @@ export function updatedFrom(): string | null {
   // Avant la 1.0.11 rien n'était retenu : une file de lecture enregistrée trahit une installation plus ancienne.
   const seen = localStorage.getItem('version') ?? (localStorage.getItem('queue') ? '1.0.10' : VERSION)
   localStorage.setItem('version', VERSION)
+  localStorage.removeItem('journal') // reste du journal de lecture des versions 1.0.13 à 1.0.15
   return seen === VERSION ? null : seen
 }

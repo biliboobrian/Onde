@@ -1,6 +1,5 @@
 import { audioUrl, coverUrl, get, post, type Track } from './api'
 import { cached, prefetch, setCurrent, touch } from './cache.svelte'
-import { note } from './journal'
 import { app, attempt, device, loadState, toast } from './store.svelte'
 
 export interface Entry { uid: number; track: Track }
@@ -94,7 +93,6 @@ function prime() {
 /** Lance [a] ; si le navigateur refuse, l'écran l'indique au lieu d'afficher une lecture qui n'a pas lieu. */
 function start(a: HTMLAudioElement) {
   a.play().catch(e => {
-    note(`lecture refusée (${e?.name})`)
     if (e?.name !== 'NotAllowedError' || a !== el()) return
     player.loading = false
     player.playing = false
@@ -171,7 +169,6 @@ function preload(index: number) {
   const entry = player.queue[index]
   if (!entry || preloaded === entry.uid || relayBlocked) return
   preloaded = entry.uid
-  note(`précharge « ${entry.track.title} »`)
   els[1 - active].src = audioUrl(entry.track.id)
 }
 function dropPreload() {
@@ -192,7 +189,6 @@ function load(index: number, autoplay = true, at = 0) {
   if (autoplay && at === 0 && preloaded === entry.uid && !els[1 - active].error) return handoff(index)
   dropPreload()
   const a = el()
-  note(`charge « ${t.title} »${autoplay ? '' : ' sans lancer'}`)
   a.src = audioUrl(t.id)
   a.volume = level(t.id)
   if (at > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at }, { once: true })
@@ -220,9 +216,7 @@ function handoff(index: number) {
   player.duration = t.duration
   player.loading = true
   if (app.settings.equalizer) applyEq()
-  note(`relais vers « ${t.title} », prêt à ${to.readyState}/4`)
   to.play().catch(e => {
-    note(`relais refusé (${e?.name})`)
     if (e?.name !== 'NotAllowedError' || el() !== to || player.index !== index) return
     // Second lecteur refusé par le navigateur : le titre se charge sur le premier, comme avant.
     to.removeAttribute('src')
@@ -244,7 +238,6 @@ function abortFade() {
   const from = el()
   from.volume = f.fromLevel
   fadeBlocked = relayBlocked = true
-  note('fondu abandonné, retour au lecteur en cours')
   if (from.ended) return load(f.next)
   player.index = f.previous
   trackChanged()
@@ -264,9 +257,7 @@ function startFade(next: number) {
   preloaded = null
   // Jamais tout à fait muet : hors de l'écran, Chrome arrête aussitôt un lecteur qui démarre sans son.
   to.volume = level(t.id) * 0.05
-  note(`fondu vers « ${t.title} », prêt à ${to.readyState}/4`)
   to.play().catch(e => {
-    note(`fondu refusé (${e?.name})`)
     if (e?.name === 'NotAllowedError' && el() === to && player.index === next) abortFade()
   })
   fading = { next, previous, fromLevel }
@@ -322,7 +313,6 @@ async function extend() {
 }
 
 function ended() {
-  note('titre terminé')
   if (player.sleep === 'end') { setSleep(null); player.playing = false; return }
   if (player.repeat === 2) { el().currentTime = 0; start(el()); return }
   const next = nextIndex()
@@ -372,8 +362,6 @@ els.forEach((a, i) => {
       && a.duration > 30 && left <= FADE && left > 0.5 && !a.paused) startFade(next)
     if (Math.floor(a.currentTime) % 5 === 0) save()
   })
-  for (const type of ['play', 'playing', 'pause', 'waiting', 'stalled', 'suspend', 'emptied', 'ended', 'error', 'canplaythrough'])
-    a.addEventListener(type, () => note(`lecteur ${i}${i === active ? ' (actif)' : ''} : ${type}${type === 'error' ? ` ${a.error?.code} ${a.error?.message}` : ''} à ${Math.round(a.currentTime)}/${Math.round(a.duration) || '?'} s`))
   a.addEventListener('playing', () => { if (i === active) { player.loading = false; player.playing = true; errors = 0 } })
   a.addEventListener('waiting', () => { if (i === active) player.loading = true })
   a.addEventListener('play', () => { if (i === active) player.playing = true })
