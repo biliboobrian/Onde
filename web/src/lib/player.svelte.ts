@@ -49,6 +49,10 @@ let waitingForMore = false
 let sleepTimer = 0
 /** Au-delà de 12 minutes, un titre est « long » : c'est la limite de l'onglet « Titres longs » de la recherche. */
 const LONG = 12 * 60
+/** Secondes avant la fin d'un titre où le suivant commence à se charger sur le lecteur au repos. */
+const AHEAD = 30
+/** Entrée de la file déjà chargée sur le lecteur au repos, prête à démarrer sans attente. */
+let preloaded: number | null = null
 let saveTimer = 0
 
 // --- Déblocage du second lecteur ---
@@ -147,15 +151,35 @@ function stopFade() {
   if (t) el().volume = level(t.id)
 }
 
+/**
+ * Charge d'avance le titre suivant sur le lecteur au repos. Écran éteint, le téléphone gèle la page dès que plus
+ * rien ne joue : si le titre suivant mettait quelques secondes à arriver, la lecture ne reprenait qu'au retour
+ * dans l'app. Chargé avant la fin du titre en cours, il démarre à l'instant où celui-ci se termine.
+ */
+function preload(index: number) {
+  const entry = player.queue[index]
+  if (!entry || preloaded === entry.uid) return
+  preloaded = entry.uid
+  els[1 - active].src = audioUrl(entry.track.id)
+}
+function dropPreload() {
+  if (preloaded === null) return
+  preloaded = null
+  els[1 - active].removeAttribute('src')
+}
+
 function load(index: number, autoplay = true, at = 0) {
   stopFade()
-  const t = player.queue[index]?.track
-  if (!t) return
+  const entry = player.queue[index]
+  if (!entry) return
+  const t = entry.track
   player.index = index
-  const a = el()
   listened = 0
   marked = false
   waitingForMore = false
+  if (autoplay && at === 0 && preloaded === entry.uid && !els[1 - active].error) return handoff(index)
+  dropPreload()
+  const a = el()
   a.src = audioUrl(t.id)
   a.volume = level(t.id)
   if (at > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at }, { once: true })
@@ -169,6 +193,30 @@ function load(index: number, autoplay = true, at = 0) {
   trackChanged()
 }
 
+/** Passe au titre déjà chargé sur le lecteur au repos, qui devient le lecteur actif. */
+function handoff(index: number) {
+  const from = el()
+  from.pause()
+  from.removeAttribute('src')
+  active = 1 - active
+  preloaded = null
+  const to = el()
+  const t = player.queue[index].track
+  to.volume = level(t.id)
+  player.position = 0
+  player.duration = t.duration
+  player.loading = true
+  if (app.settings.equalizer) applyEq()
+  to.play().catch(e => {
+    if (e?.name !== 'NotAllowedError' || el() !== to || player.index !== index) return
+    // Second lecteur refusé par le navigateur : le titre se charge sur le premier, comme avant.
+    to.removeAttribute('src')
+    active = 1 - active
+    load(index)
+  })
+  trackChanged()
+}
+
 function startFade(next: number) {
   const from = el()
   const fromLevel = from.volume
@@ -179,7 +227,8 @@ function startFade(next: number) {
   player.index = next
   listened = 0
   marked = false
-  to.src = audioUrl(t.id)
+  if (preloaded !== player.queue[next].uid) to.src = audioUrl(t.id)
+  preloaded = null
   to.volume = 0
   to.play().catch(e => {
     if (e?.name !== 'NotAllowedError' || el() !== to || player.index !== next) return
@@ -289,6 +338,7 @@ els.forEach((a, i) => {
     }
     const left = a.duration - a.currentTime
     const next = nextIndex()
+    if (next !== null && fade === null && left <= AHEAD && left > 0 && player.repeat !== 2 && player.sleep !== 'end') preload(next)
     if (app.settings.crossfade && !fadeBlocked && fade === null && next !== null && player.repeat !== 2 && player.sleep !== 'end'
       && a.duration > 30 && left <= FADE && left > 0.5 && !a.paused) startFade(next)
     if (Math.floor(a.currentTime) % 5 === 0) save()
@@ -408,6 +458,7 @@ export function removeAt(index: number) {
 
 function stop() {
   stopFade()
+  dropPreload()
   el().pause()
   el().removeAttribute('src')
   player.playing = false

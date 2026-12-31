@@ -3,6 +3,9 @@
  * affiché dans les réglages : elle doit porter celui de l'étiquette `web-vX.Y.Z` qui publie le site.
  */
 export const CHANGELOG: { version: string; changes: string[] }[] = [
+  { version: '1.0.12', changes: [
+    'Écran éteint, le titre suivant s\'enchaîne : il se charge avant la fin du titre en cours au lieu d\'attendre le retour dans l\'app',
+  ] },
   { version: '1.0.11', changes: [
     'Application installée sur Android : le bouton retour demande confirmation avant de quitter, au lieu de couper la musique',
     'Tirer l\'écran vers le bas ne recharge plus la page',
