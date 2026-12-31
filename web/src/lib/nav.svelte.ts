@@ -45,8 +45,25 @@ export function quit() {
 }
 
 window.addEventListener('hashchange', () => { ui.route = parse(); ui.sheet = atExit() ? { kind: 'exit' } : null; ui.player = false })
-// Le bouton retour du téléphone referme le lecteur plein écran au lieu de quitter l'écran.
-window.addEventListener('popstate', () => { ui.player = false; if (atExit()) ui.sheet = { kind: 'exit' } })
+// Le bouton retour du téléphone referme ce qui est ouvert par-dessus l'écran (lecteur plein écran, file d'attente,
+// menu d'un titre…) au lieu de changer d'écran : chacun pose sa propre page dans l'historique.
+window.addEventListener('popstate', () => {
+  const state = history.state
+  // Page d'un panneau refermé autrement que par retour (un de ses boutons a changé d'écran) : on l'enjambe.
+  if (state?.sheet && !ui.sheet) return history.back()
+  ui.player = state?.player === true
+  if (atExit()) ui.sheet = { kind: 'exit' }
+  else if (!state?.sheet) ui.sheet = null
+})
+$effect.root(() => {
+  $effect(() => {
+    const open = ui.sheet !== null && ui.sheet.kind !== 'exit'
+    const entry = history.state?.sheet === true
+    // Sur le palier de sortie, rien ne s'empile sans geste (voir plus haut) : le panneau se ferme alors à la main.
+    if (open && !entry && !atExit()) history.pushState({ sheet: true, player: ui.player }, '')
+    else if (!ui.sheet && entry) history.back()
+  })
+})
 
 export const go = (path: string) => { location.hash = `#/${path}` }
 export const openRemote = (url: string) => go(`liste/${encodeURIComponent(url)}`)

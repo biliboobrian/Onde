@@ -166,11 +166,19 @@
 {:else if s?.kind === 'confirm'}{@render confirm(s)}
 {:else if s?.kind === 'news'}
   <Sheet title={s.since ? 'Onde a été mise à jour' : 'Nouveautés'}>
-    {#each changesSince(s.since) as v}
+    {#each changesSince(s.since, !!app.user?.admin) as v}
       <div class="label">Version {v.version}</div>
-      <ul class="pad small" style="margin: 0; padding-left: 36px">
-        {#each v.changes as c}<li style="padding-block: 2px">{c}</li>{/each}
-      </ul>
+      {#if v.changes.length}
+        <ul class="pad small" style="margin: 0; padding-left: 36px">
+          {#each v.changes as c}<li style="padding-block: 2px">{c}</li>{/each}
+        </ul>
+      {/if}
+      {#if v.admin.length}
+        <p class="pad muted small" style="margin: 0; padding-block: 6px 0">Administration</p>
+        <ul class="pad small" style="margin: 0; padding-left: 36px">
+          {#each v.admin as c}<li style="padding-block: 2px">{c}</li>{/each}
+        </ul>
+      {/if}
     {/each}
     <div class="row pad" style="justify-content: flex-end; padding-top: 16px"><button class="btn" onclick={close}>Fermer</button></div>
   </Sheet>

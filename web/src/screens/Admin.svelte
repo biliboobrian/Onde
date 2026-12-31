@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { del, get, post, type User } from '../lib/api'
+  import { del, get, patch, type User } from '../lib/api'
   import { ui } from '../lib/nav.svelte'
   import { app, attempt, toast } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
   import Invites from '../ui/Invites.svelte'
+  import Pager from '../ui/Pager.svelte'
 
   /** Onglets des réglages réservés à l'administrateur. */
   let { tab }: { tab: 'utilisateurs' | 'historique' | 'disque' } = $props()
@@ -13,7 +14,16 @@
   const moment = (ms: number) => new Date(ms).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
   // --- Utilisateurs ---
-  let users = $state<(User & { created: number })[] | null>(null)
+  type Account = User & { created: number; seen: number }
+  const sections = [['comptes', 'Comptes'], ['invitations', 'Invitations'], ['terminees', 'Invitations terminées']] as const
+  let section = $state<(typeof sections)[number][0]>('comptes')
+  const PAGE = 10
+  let page = $state(0)
+  let users = $state<Account[] | null>(null)
+  const setAdmin = (u: Account, admin: boolean) => { ui.sheet = { kind: 'confirm', action: admin ? 'Promouvoir' : 'Rétrograder',
+    title: admin ? `Faire de ${u.name} un administrateur ?` : `Retirer les droits d'administrateur à ${u.name} ?`,
+    text: admin ? 'Ce compte aura tous les droits sur ce serveur : comptes, invitations, historique et disque.' : 'Ce compte redevient un membre ordinaire. Sa bibliothèque ne change pas.',
+    done: async () => { await attempt(() => patch(`/api/admin/users/${u.id}`, { admin })); loadUsers() } } }
   const loadUsers = () => get<NonNullable<typeof users>>('/api/admin/users').then(l => { users = l }).catch(e => { toast(e.message); users ??= [] })
   const removeUser = (u: User) => { ui.sheet = { kind: 'confirm', title: `Supprimer le compte de ${u.name} ?`, text: 'Sa bibliothèque, ses playlists et ses réglages seront effacés. Les titres du cache commun restent.', action: 'Supprimer',
     done: async () => { await attempt(() => del(`/api/admin/users/${u.id}`)); loadUsers() } } }
@@ -23,13 +33,13 @@
   const kinds: Record<string, { label: string; icon: string }> = {
     download: { label: 'Téléchargement', icon: 'download' }, download_failed: { label: 'Téléchargement échoué', icon: 'block' },
     evict: { label: 'Nettoyage du cache', icon: 'trash' }, search: { label: 'Recherche', icon: 'search' },
-    register: { label: 'Inscription', icon: 'person' }, login: { label: 'Connexion', icon: 'person' }, login_failed: { label: 'Connexion refusée', icon: 'block' },
+    role: { label: 'Droits', icon: 'person' }, register: { label: 'Inscription', icon: 'person' }, login: { label: 'Connexion', icon: 'person' }, login_failed: { label: 'Connexion refusée', icon: 'block' },
     invite: { label: 'Invitation', icon: 'link' }, user_deleted: { label: 'Compte supprimé', icon: 'trash' }, password: { label: 'Mot de passe', icon: 'edit' },
     import: { label: 'Import', icon: 'playlistAdd' }, mix: { label: 'Mix du jour', icon: 'sparkle' }, trip: { label: 'Trajet', icon: 'route' },
   }
   const filters = [
     ['', 'Tout'], ['download,download_failed,evict', 'Téléchargements'], ['search', 'Recherches'],
-    ['register,login,login_failed,invite,user_deleted,password', 'Comptes'], ['import,mix,trip', 'Playlists'],
+    ['register,login,login_failed,invite,user_deleted,password,role', 'Comptes'], ['import,mix,trip', 'Playlists'],
   ]
   let filter = $state('')
   let events = $state<Event[] | null>(null)
@@ -75,16 +85,28 @@
 </script>
 
 {#if tab === 'utilisateurs'}
-  <div class="label">Comptes{users ? ` (${users.length})` : ''}</div>
-  {#if users === null}
+  <div class="pills" style="padding-block: 8px">
+    {#each sections as [id, label]}
+      <button class="pill-tab" class:on={section === id} onclick={() => { section = id }}>{label}{id === 'comptes' && users ? ` (${users.length})` : ''}</button>
+    {/each}
+  </div>
+  {#if section !== 'comptes'}
+    {#key section}<Invites admin show={section === 'invitations' ? 'pending' : 'past'} />{/key}
+  {:else if users === null}
     <span class="spinner center" style="display: block"></span>
   {:else}
-    {#each users as u (u.id)}
-      <div class="setting"><Icon name="person" /><span class="grow">{u.name}<span class="muted small" style="display: block">{u.admin ? 'Administrateur · ' : ''}depuis le {day(u.created)}</span></span>
-        {#if u.id !== app.user?.id}<button class="icon-btn" aria-label="Supprimer le compte de {u.name}" onclick={() => removeUser(u)}><Icon name="trash" /></button>{/if}</div>
+    {#each users.slice(page * PAGE, (page + 1) * PAGE) as u (u.id)}
+      <div class="setting compact"><Icon name="person" />
+        <span class="grow line"><span class="ellipsis">{u.name}</span>
+          <span class="status-chip" class:on={u.admin}>{u.admin ? 'Administrateur' : 'Membre'}</span>
+          <span class="muted small">inscrit le {day(u.created)} · {u.seen ? `vu le ${moment(u.seen)}` : 'jamais vu'}</span></span>
+        {#if u.id !== app.user?.id}
+          <button class="btn text" onclick={() => setAdmin(u, !u.admin)}>{u.admin ? 'Rétrograder' : 'Promouvoir'}</button>
+          <button class="icon-btn" aria-label="Supprimer le compte de {u.name}" title="Supprimer le compte" onclick={() => removeUser(u)}><Icon name="trash" /></button>
+        {/if}</div>
     {/each}
+    <Pager bind:page count={users.length} size={PAGE} />
   {/if}
-  <Invites admin />
 {:else if tab === 'historique'}
   <div class="pills" style="padding-block: 8px">
     {#each filters as [types, label]}

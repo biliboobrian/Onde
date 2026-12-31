@@ -124,6 +124,7 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Post, "/api/invites") { JSONObject().put("token", app.auth.newInvite(user)) }
     on(HttpMethod.Delete, "/api/invites/{id}") { app.auth.deleteInvite(user, path("id").toLong()) }
     on(HttpMethod.Get, "/api/admin/users", Access.Admin) { app.auth.users() }
+    on(HttpMethod.Patch, "/api/admin/users/{id}", Access.Admin) { app.auth.setAdmin(user, path("id").toLong(), body().getBoolean("admin")) }
     on(HttpMethod.Delete, "/api/admin/users/{id}", Access.Admin) { app.auth.delete(user, path("id").toLong()) }
     on(HttpMethod.Get, "/api/admin/invites", Access.Admin) { app.auth.invites(user, all = true) }
     on(HttpMethod.Post, "/api/admin/invites", Access.Admin) { JSONObject().put("token", app.auth.newInvite(user, admin = true)) }

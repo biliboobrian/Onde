@@ -3,7 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity'
   import { coverUrl } from './lib/api'
   import { initCache, syncPinned } from './lib/cache.svelte'
-  import { updatedFrom } from './lib/changelog'
+  import { changesSince, updatedFrom } from './lib/changelog'
   import { go, ui } from './lib/nav.svelte'
   import { applyEq, currentTrack, restore, toggle } from './lib/player.svelte'
   import { app, start } from './lib/store.svelte'
@@ -40,7 +40,8 @@
     applyEq()
     ready = true
     const since = updatedFrom()
-    if (since) ui.sheet = { kind: 'news', since }
+    // Rien à annoncer à ce compte si les versions sorties depuis ne touchent que l'administration.
+    if (since && changesSince(since, app.user.admin).length > 0) ui.sheet = { kind: 'news', since }
   })
   // Les titres gardés hors-ligne se téléchargent sur cet appareil dès que leur liste change.
   $effect(() => { app.pinned.size; if (ready) syncPinned() })

@@ -114,6 +114,11 @@ h1, h2, h3, p { margin: 0; }
 .item:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .setting { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px var(--gutter); }
 .setting.off, .setting .dim { opacity: 0.4; }
+/* Ligne de tableau : tout tient sur une ligne quand la largeur le permet, sinon le détail passe dessous. */
+.setting.compact { gap: 12px; padding-block: 4px; }
+.setting .line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.setting .line > * { min-width: 0; }
+.setting .line .status-chip { margin-left: 0; }
 .status-chip { white-space: nowrap; display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--surface2); font-size: 12px; font-weight: 600; vertical-align: 1px; }
 .status-chip.on { background: var(--primary); color: var(--on-primary); }
 .meter { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }

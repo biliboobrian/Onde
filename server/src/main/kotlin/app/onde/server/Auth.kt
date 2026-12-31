@@ -57,9 +57,11 @@ class Auth(private val db: Db, setupToken: String?) {
     fun user(call: ApplicationCall): User? {
         val token = call.request.cookies[COOKIE] ?: return null
         val now = System.currentTimeMillis()
-        val (user, expires) = db.query(
-            "SELECT u.id, u.name, u.admin, s.expires FROM sessions s JOIN users u ON u.id = s.user WHERE s.hash = ? AND s.expires > ?", hash(token), now,
-        ) { User(it.getLong(1), it.getString(2), it.getInt(3) != 0) to it.getLong(4) }.firstOrNull() ?: return null
+        val (user, expires, seen) = db.query(
+            "SELECT u.id, u.name, u.admin, s.expires, u.seen FROM sessions s JOIN users u ON u.id = s.user WHERE s.hash = ? AND s.expires > ?", hash(token), now,
+        ) { Triple(User(it.getLong(1), it.getString(2), it.getInt(3) != 0), it.getLong(4), it.getLong(5)) }.firstOrNull() ?: return null
+        // Dernière visite du compte, pour l'administrateur : notée à cinq minutes près, pas à chaque requête.
+        if (now - seen > TimeUnit.MINUTES.toMillis(5)) db.update("UPDATE users SET seen = ? WHERE id = ?", now, user.id)
         // Prolongée au fil des visites, sans écrire en base à chaque requête.
         if (expires - now < LIFE - TimeUnit.DAYS.toMillis(7)) {
             db.update("UPDATE sessions SET expires = ? WHERE hash = ?", now + LIFE, hash(token))
@@ -174,10 +176,18 @@ class Auth(private val db: Db, setupToken: String?) {
     }
 
     fun users() = JSONArray(
-        db.query("SELECT id, name, admin, created FROM users ORDER BY created") {
-            JSONObject().put("id", it.getLong(1)).put("name", it.getString(2)).put("admin", it.getInt(3) != 0).put("created", it.getLong(4))
+        db.query("SELECT id, name, admin, created, seen FROM users ORDER BY created") {
+            JSONObject().put("id", it.getLong(1)).put("name", it.getString(2)).put("admin", it.getInt(3) != 0).put("created", it.getLong(4)).put("seen", it.getLong(5))
         }
     )
+
+    /** Donne ou retire les droits d'administrateur. Personne ne change les siens : il reste ainsi toujours un administrateur. */
+    fun setAdmin(admin: User, id: Long, value: Boolean) {
+        if (id == admin.id) throw Fail(HttpStatusCode.BadRequest, "Tu ne peux pas changer tes propres droits")
+        val name = db.userName(id) ?: throw Fail(HttpStatusCode.NotFound, "Compte introuvable")
+        db.update("UPDATE users SET admin = ? WHERE id = ?", value, id)
+        db.event("role", admin.name, if (value) "« $name » devient administrateur" else "« $name » n'est plus administrateur")
+    }
 
     fun delete(admin: User, id: Long) {
         if (id == admin.id) throw Fail(HttpStatusCode.BadRequest, "Tu ne peux pas supprimer ton propre compte")

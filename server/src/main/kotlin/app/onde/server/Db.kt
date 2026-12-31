@@ -32,6 +32,8 @@ class Db(file: File) {
             val columns = s.executeQuery("PRAGMA table_info(invites)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }
             if ("admin" !in columns) s.execute("ALTER TABLE invites ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
             if ("token" !in columns) s.execute("ALTER TABLE invites ADD COLUMN token TEXT")
+            val userColumns = s.executeQuery("PRAGMA table_info(users)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }
+            if ("seen" !in userColumns) s.execute("ALTER TABLE users ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -232,7 +234,7 @@ class Db(file: File) {
         const val SCHEMA = """
             CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, pass TEXT NOT NULL,
                 admin INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, settings TEXT NOT NULL DEFAULT '{}',
-                mix_id INTEGER NOT NULL DEFAULT -1, mix_at INTEGER NOT NULL DEFAULT 0);
+                mix_id INTEGER NOT NULL DEFAULT -1, mix_at INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, creator INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 created INTEGER NOT NULL, expires INTEGER NOT NULL, used_by TEXT, admin INTEGER NOT NULL DEFAULT 0, token TEXT);
