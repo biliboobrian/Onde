@@ -54,6 +54,14 @@ const LONG = 12 * 60
 const AHEAD = 30
 /** Entrée de la file déjà chargée sur le lecteur au repos, prête à démarrer sans attente. */
 let preloaded: number | null = null
+/** Fondu en cours : de quoi revenir au titre précédent si le lecteur qui prend le relais est arrêté. */
+let fading: { next: number; previous: number; fromLevel: number } | null = null
+/**
+ * Le navigateur a arrêté le second lecteur (Chrome sur Android le fait quand l'app n'est pas à l'écran) : jusqu'au
+ * retour dans l'app, les titres s'enchaînent sur le seul lecteur en cours, sans fondu ni préchargement.
+ */
+let relayBlocked = false
+document.addEventListener('visibilitychange', () => { if (!document.hidden && relayBlocked) relayBlocked = fadeBlocked = false })
 let saveTimer = 0
 
 // --- Déblocage du second lecteur ---
@@ -146,6 +154,7 @@ function stopFade() {
   if (fade === null) return
   clearInterval(fade)
   fade = null
+  fading = null
   const other = els[1 - active]
   other.pause()
   other.removeAttribute('src')
@@ -160,7 +169,7 @@ function stopFade() {
  */
 function preload(index: number) {
   const entry = player.queue[index]
-  if (!entry || preloaded === entry.uid) return
+  if (!entry || preloaded === entry.uid || relayBlocked) return
   preloaded = entry.uid
   note(`précharge « ${entry.track.title} »`)
   els[1 - active].src = audioUrl(entry.track.id)
@@ -223,6 +232,24 @@ function handoff(index: number) {
   trackChanged()
 }
 
+/** Le lecteur qui prenait le relais n'a pas pu jouer : le titre en cours va jusqu'au bout sur le sien, qui enchaînera lui-même. */
+function abortFade() {
+  const f = fading
+  if (fade === null || !f) return
+  clearInterval(fade)
+  fade = null
+  fading = null
+  el().removeAttribute('src')
+  active = 1 - active
+  const from = el()
+  from.volume = f.fromLevel
+  fadeBlocked = relayBlocked = true
+  note('fondu abandonné, retour au lecteur en cours')
+  if (from.ended) return load(f.next)
+  player.index = f.previous
+  trackChanged()
+}
+
 function startFade(next: number) {
   const from = el()
   const fromLevel = from.volume
@@ -235,26 +262,19 @@ function startFade(next: number) {
   marked = false
   if (preloaded !== player.queue[next].uid) to.src = audioUrl(t.id)
   preloaded = null
-  to.volume = 0
+  // Jamais tout à fait muet : hors de l'écran, Chrome arrête aussitôt un lecteur qui démarre sans son.
+  to.volume = level(t.id) * 0.05
   note(`fondu vers « ${t.title} », prêt à ${to.readyState}/4`)
   to.play().catch(e => {
     note(`fondu refusé (${e?.name})`)
-    if (e?.name !== 'NotAllowedError' || el() !== to || player.index !== next) return
-    // Second lecteur refusé : le titre en cours va jusqu'au bout sur le premier, qui enchaînera lui-même.
-    if (fade !== null) { clearInterval(fade); fade = null }
-    to.removeAttribute('src')
-    active = 1 - active
-    from.volume = fromLevel
-    fadeBlocked = true
-    if (from.ended) return load(next)
-    player.index = previous
-    trackChanged()
+    if (e?.name === 'NotAllowedError' && el() === to && player.index === next) abortFade()
   })
+  fading = { next, previous, fromLevel }
   const started = performance.now()
   fade = window.setInterval(() => {
     const k = Math.min(1, (performance.now() - started) / (FADE * 1000))
     from.volume = fromLevel * (1 - k)
-    to.volume = level(t.id) * k
+    to.volume = level(t.id) * Math.max(0.05, k)
     if (k >= 1) stopFade()
   }, 100)
   trackChanged()
@@ -357,7 +377,12 @@ els.forEach((a, i) => {
   a.addEventListener('playing', () => { if (i === active) { player.loading = false; player.playing = true; errors = 0 } })
   a.addEventListener('waiting', () => { if (i === active) player.loading = true })
   a.addEventListener('play', () => { if (i === active) player.playing = true })
-  a.addEventListener('pause', () => { if (i === active && !a.ended) player.playing = false })
+  a.addEventListener('pause', () => {
+    if (i !== active || a.ended) return
+    // Aucune de nos pauses n'arrive pendant un fondu : c'est le navigateur qui a arrêté le lecteur qui démarrait.
+    if (fade !== null && fading) return abortFade()
+    player.playing = false
+  })
   a.addEventListener('ended', () => { if (i === active) ended() })
   a.addEventListener('error', () => { if (i === active) failed() })
 })

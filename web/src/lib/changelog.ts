@@ -3,6 +3,7 @@
  * affiché dans les réglages : elle doit porter celui de l'étiquette `web-vX.Y.Z` qui publie le site.
  */
 export const CHANGELOG: { version: string; changes: string[] }[] = [
+  { version: '1.0.15', changes: ['Écran éteint ou app en arrière-plan : le fondu vers le titre suivant n\'est plus coupé par le navigateur, et s\'il l\'est quand même le titre suivant s\'enchaîne sans fondu'] },
   { version: '1.0.14', changes: ['Le journal de lecture arrive bien au serveur'] },
   { version: '1.0.13', changes: [
     'Journal de lecture envoyé au serveur, pour comprendre pourquoi les titres ne s\'enchaînent pas écran éteint',
