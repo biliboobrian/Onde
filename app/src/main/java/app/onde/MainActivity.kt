@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         launching = savedInstanceState == null
         if (launching) {
             receiveShare(intent)
+            receiveSearch(intent)
             app.scope.launch { ImportWorker.resume(app) }
             app.scope.launch { app.autoBackup.runIfDue() }
         }
@@ -73,6 +74,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receiveShare(intent)
+        receiveSearch(intent)
+    }
+
+    /** Loupe du widget. */
+    private fun receiveSearch(intent: Intent) {
+        if (intent.action == SEARCH && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) app.searchRequest.value = true
     }
 
     /** « Partager » une playlist depuis une autre app ouvre la fenêtre d'import. */
@@ -93,6 +100,8 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) app.player.disconnect()
         super.onDestroy()
     }
+
+    companion object { const val SEARCH = "app.onde.SEARCH" }
 }
 
 private enum class Root(val route: String, val label: String, val icon: ImageVector) {
@@ -171,6 +180,16 @@ private fun App() {
                                             nav.popBackStack(); openPlaylist(id)
                                         }
                                     }
+                                }
+
+                                // Après NavHost, qui installe le graphe de navigation.
+                                val search by app.searchRequest.collectAsStateWithLifecycle()
+                                LaunchedEffect(search) {
+                                    if (!search) return@LaunchedEffect
+                                    app.searchRequest.value = false
+                                    car = false
+                                    nav.navigateRoot(Root.Search)
+                                    scope.launch { progress.animateTo(0f) }
                                 }
 
                                 // Garde l'heure et la batterie lisibles quand le contenu défile dessous.

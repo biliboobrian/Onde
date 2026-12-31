@@ -1,2 +1,3 @@
 <resources><string name="app_name">Onde</string>    <string name="share_target">Importer la playlist</string>
+    <string name="widget_description">Lecture en cours et bibliothèque</string>
 </resources>

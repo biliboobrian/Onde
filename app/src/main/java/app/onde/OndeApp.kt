@@ -25,6 +25,7 @@ import app.onde.playback.NetworkMonitor
 import app.onde.playback.PlayerConnection
 import app.onde.playback.Sleep
 import app.onde.playback.Trips
+import app.onde.widget.OndeWidget
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -35,8 +36,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -75,6 +79,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val sleep = MutableStateFlow<Sleep?>(null)
     /** Texte de départ de la fenêtre d'import, ou null si elle est fermée. */
     val importRequest = MutableStateFlow<String?>(null)
+    /** Demande d'ouverture de la recherche, depuis le widget. */
+    val searchRequest = MutableStateFlow(false)
     /** Messages brefs à afficher à l'utilisateur. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -86,6 +92,11 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
         network = NetworkMonitor(this)
         scope.launch { settings.dailyMix.flow.collect { DailyMixWorker.schedule(this@OndeApp, it) } }
         scope.launch { settings.backupFolder.flow.collect { AutoBackup.schedule(this@OndeApp, it.isNotEmpty()) } }
+        // Au plus une relecture par seconde : un import ajoute les titres un à un.
+        scope.launch {
+            combine(library.playlists(), library.liked()) { playlists, liked -> playlists to liked.size }.distinctUntilChanged().conflate()
+                .collect { OndeWidget.refreshList(this@OndeApp); delay(1_000) }
+        }
         scope.launch {
             settings.keepLikedOffline.flow.flatMapLatest { library.pinnedIds(it) }
                 .map { it.toSet() }.distinctUntilChanged()

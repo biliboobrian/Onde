@@ -1,0 +1,27 @@
+name: APK d'essai
+
+# Compile une version d'essai (app.onde.debug), qui s'installe à côté de l'app officielle. Aucun secret nécessaire.
+on:
+  workflow_dispatch:
+  push:
+    branches: [widget]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --no-configuration-cache :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: onde-essai
+          path: app/build/outputs/apk/debug/*.apk

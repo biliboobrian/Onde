@@ -30,6 +30,7 @@ import app.onde.data.FormatGoneException
 import app.onde.data.RateLimitedException
 import app.onde.data.Settings
 import app.onde.data.key
+import app.onde.widget.OndeWidget
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -65,6 +66,7 @@ class PlaybackService : MediaLibraryService() {
     private var prefetchJob: Job? = null
     private var historyJob: Job? = null
     private var volumeJob: Job? = null
+    private var widgetJob: Job? = null
     private var exhaustedSeed: String? = null
     private var failures = 0
     private var waitingForNetwork = false
@@ -138,6 +140,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             historyJob?.cancel()
             app.cache.playing = item?.mediaId
+            updateWidget()
             if (item == null) return
             adjustVolume()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !app.network.online &&
@@ -168,6 +171,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            updateWidget()
             // Une pause rend la main au lecteur principal : voir crossfade.
             if (!playWhenReady) endCrossfade()
             if (playWhenReady) { extendQueue(); prefetch() }
@@ -436,6 +440,14 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun updateWidget() {
+        val track = player.currentMediaItem?.toTrack()
+        val playing = player.playWhenReady
+        widgetJob?.cancel()
+        // Dans la portée de l'app, pour aboutir même si le service s'arrête. L'attente regroupe les changements rapprochés.
+        widgetJob = app.scope.launch { delay(100); OndeWidget.show(app, track, playing) }
+    }
+
     private fun saveQueue() {
         if (player.mediaItemCount == 0) return
         // On ne garde que 50 titres déjà passés.
@@ -555,6 +567,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveQueue()
+        val last = player.currentMediaItem?.toTrack()
+        widgetJob?.cancel()
+        app.scope.launch { OndeWidget.show(app, last, false) }
         app.sleep.value = null
         tail?.release()
         scope.cancel()

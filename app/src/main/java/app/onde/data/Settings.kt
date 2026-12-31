@@ -72,6 +72,11 @@ class Settings(context: Context) {
 
     fun addSearch(q: String) { searches.value = (listOf(q) + searches.value.filter { !it.equals(q, true) }).take(12) }
 
+    /** Dossier ouvert dans le widget (identifiant et nom), ou null à la racine. */
+    var widgetFolder: Pair<String, String>?
+        get() = prefs.getString("widgetFolder", null)?.let { it to prefs.getString("widgetFolderName", "")!! }
+        set(v) = prefs.edit { putString("widgetFolder", v?.first); putString("widgetFolderName", v?.second) }
+
     data class SavedQueue(val ids: List<String>, val index: Int, val position: Long, val radio: String?)
 
     var queue: SavedQueue

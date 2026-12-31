@@ -79,12 +79,12 @@ class CarLibrary(private val app: OndeApp) {
         .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false).setMediaType(type).build())
         .build()
 
-    private companion object {
+    companion object {
         const val ROOT = "root"
-        const val LIKED = "liked"
-        const val RECENT = "recent"
-        const val TOP = "top"
-        const val SEARCH = "search"
-        const val PLAYLIST = "playlist:"
+        private const val LIKED = "liked"
+        private const val RECENT = "recent"
+        private const val TOP = "top"
+        private const val SEARCH = "search"
+        private const val PLAYLIST = "playlist:"
     }
 }
