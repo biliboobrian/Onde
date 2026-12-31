@@ -3,6 +3,9 @@
  * affiché dans les réglages : elle doit porter celui de l'étiquette `web-vX.Y.Z` qui publie le site.
  */
 export const CHANGELOG: { version: string; changes: string[] }[] = [
+  { version: '1.0.13', changes: [
+    'Journal de lecture envoyé au serveur, pour comprendre pourquoi les titres ne s\'enchaînent pas écran éteint',
+  ] },
   { version: '1.0.12', changes: [
     'Écran éteint, le titre suivant s\'enchaîne : il se charge avant la fin du titre en cours au lieu d\'attendre le retour dans l\'app',
   ] },
