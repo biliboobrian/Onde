@@ -1,6 +1,7 @@
 <script lang="ts">
   import { del, get, post } from '../lib/api'
   import { available, clearCache, permission, setStorage, usage } from '../lib/cache.svelte'
+  import { VERSION } from '../lib/changelog'
   import { ui } from '../lib/nav.svelte'
   import { app, attempt, changed, device, loadState, logout, saveSetting, setDevice, toast, unblock } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -146,6 +147,7 @@
   <a class="item" style="color: inherit; text-decoration: none" href="https://github.com/biliboobrian/Onde/releases/latest" target="_blank" rel="noopener">
     <Icon name="install" /><span class="grow">Télécharger Onde pour Android<span class="muted small" style="display: block">Le fichier APK de la dernière version, sur GitHub</span></span></a>
 
-  <p class="pad muted small" style="padding-block: 24px; text-align: center">Onde web</p>
+  <div class="label">À propos</div>
+  <button class="item" onclick={() => { ui.sheet = { kind: 'news' } }}><Icon name="note" /><span class="grow">Onde web {VERSION}<span class="muted small" style="display: block">Voir les nouveautés de chaque version</span></span></button>
   {/if}
 </div>

@@ -1,5 +1,6 @@
 import { get, trackUrl, type Remote, type Track } from './api'
 import { currentTrack, play, player, toggle } from './player.svelte'
+import { standalone } from './install.svelte'
 import { toast } from './store.svelte'
 
 export type Sheet =
@@ -8,7 +9,8 @@ export type Sheet =
   | { kind: 'pick'; tracks: Track[] }
   | { kind: 'name'; title: string; value: string; action: string; done: (value: string) => void }
   | { kind: 'confirm'; title: string; text: string; action: string; done: () => void }
-  | { kind: 'import' } | { kind: 'trip' } | { kind: 'sleep' } | { kind: 'eq' } | { kind: 'queue' }
+  | { kind: 'news'; since?: string }
+  | { kind: 'exit' } |{ kind: 'import' } | { kind: 'trip' } | { kind: 'sleep' } | { kind: 'eq' } | { kind: 'queue' }
 
 function parse() {
   const parts = location.hash.replace(/^#\/?/, '').split('/')
@@ -21,9 +23,30 @@ export const ui = $state({ route: parse(), sheet: null as Sheet, player: false, 
 /** La recherche survit aux allers-retours entre les écrans. */
 export const search = $state({ query: '', filter: 'Songs', tracks: [] as Track[], playlists: [] as Remote[], albums: [] as Remote[], done: '', loading: false })
 
-window.addEventListener('hashchange', () => { ui.route = parse(); ui.sheet = null; ui.player = false })
+/**
+ * Sur Android, le bouton retour ferme l'application installée (et coupe la musique) une fois l'historique épuisé.
+ * La toute première page sert donc de palier de sortie : on n'y reste jamais, et y revenir par le bouton retour
+ * demande confirmation. Le navigateur ignore les pages empilées sans geste de l'utilisateur, d'où l'empilement
+ * au premier toucher plutôt qu'à l'ouverture.
+ */
+if (standalone && /android/i.test(navigator.userAgent) && history.length === 1) history.replaceState({ exit: true }, '')
+const atExit = () => history.state?.exit === true
+function leaveExit(e: Event) {
+  if (atExit() && !(e.target as Element | null)?.closest?.('[data-quit]')) history.pushState(null, '')
+}
+window.addEventListener('click', leaveExit, true)
+window.addEventListener('keydown', leaveExit, true)
+
+export function quit() {
+  ui.sheet = null
+  window.close()
+  // Le navigateur a refusé de fermer la fenêtre : un second appui sur retour le fera.
+  setTimeout(() => toast('Appuie encore sur retour pour quitter'), 300)
+}
+
+window.addEventListener('hashchange', () => { ui.route = parse(); ui.sheet = atExit() ? { kind: 'exit' } : null; ui.player = false })
 // Le bouton retour du téléphone referme le lecteur plein écran au lieu de quitter l'écran.
-window.addEventListener('popstate', () => { ui.player = false })
+window.addEventListener('popstate', () => { ui.player = false; if (atExit()) ui.sheet = { kind: 'exit' } })
 
 export const go = (path: string) => { location.hash = `#/${path}` }
 export const openRemote = (url: string) => go(`liste/${encodeURIComponent(url)}`)

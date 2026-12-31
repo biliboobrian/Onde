@@ -1,6 +1,7 @@
 <script lang="ts">
   import { del, post, q, sourceName, type Track } from '../lib/api'
-  import { go, openArtist, share, ui, type Sheet as SheetState } from '../lib/nav.svelte'
+  import { changesSince } from '../lib/changelog'
+  import { go, openArtist, quit, share, ui, type Sheet as SheetState } from '../lib/nav.svelte'
   import { EQ_BANDS, EQ_PRESETS, applyEq, block, enqueue, jumpTo, move, playNext, player, removeAt, setSleep, startRadio } from '../lib/player.svelte'
   import { addToPlaylist, app, attempt, changed, loadState, saveSetting, setOffline, toast, toggleLike } from '../lib/store.svelte'
   import Cover from './Cover.svelte'
@@ -163,6 +164,24 @@
 {:else if s?.kind === 'pick'}{@render pick(s)}
 {:else if s?.kind === 'name'}{@render nameDialog(s)}
 {:else if s?.kind === 'confirm'}{@render confirm(s)}
+{:else if s?.kind === 'news'}
+  <Sheet title={s.since ? 'Onde a été mise à jour' : 'Nouveautés'}>
+    {#each changesSince(s.since) as v}
+      <div class="label">Version {v.version}</div>
+      <ul class="pad small" style="margin: 0; padding-left: 36px">
+        {#each v.changes as c}<li style="padding-block: 2px">{c}</li>{/each}
+      </ul>
+    {/each}
+    <div class="row pad" style="justify-content: flex-end; padding-top: 16px"><button class="btn" onclick={close}>Fermer</button></div>
+  </Sheet>
+{:else if s?.kind === 'exit'}
+  <Sheet title="Quitter Onde ?">
+    <p class="pad muted">La lecture s'arrêtera. Pour garder la musique en fond, passe plutôt par le bouton d'accueil du téléphone.</p>
+    <div class="row pad" style="justify-content: flex-end; padding-top: 16px">
+      <button class="btn text" data-quit onclick={quit}>Quitter</button>
+      <button class="btn" onclick={close}>Rester</button>
+    </div>
+  </Sheet>
 {:else if s?.kind === 'import'}
   <Sheet title="Importer une playlist">
     <form class="pad" style="display: flex; flex-direction: column; gap: 12px" onsubmit={e => { e.preventDefault(); importLink() }}>
