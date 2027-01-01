@@ -2,6 +2,10 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.21
+
+- Lecteur : un curseur règle le volume du téléphone, avec un bouton pour couper le son et le rétablir
+
 ## 1.0.20
 
 - Reliée à un compte, l'app signale à l'administrateur du serveur les erreurs qu'elle rencontre : lecture impossible, coupure du son ou décrochage Bluetooth, réseau, synchronisation, stockage, autorisation refusée, plantage

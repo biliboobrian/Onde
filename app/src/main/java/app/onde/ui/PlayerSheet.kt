@@ -270,6 +270,8 @@ private fun Controls(state: PlayerState, modifier: Modifier, arrangement: Arrang
             IconBtn(if (state.repeat == Player.REPEAT_MODE_ONE) OndeIcons.repeatOne else OndeIcons.repeat, "Répétition", player::cycleRepeat, lit = state.repeat != Player.REPEAT_MODE_OFF, enabled = !alone)
         }
 
+        VolumeRow()
+
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconBtn(OndeIcons.timer, "Minuteur de sommeil", { sheets.sleep = true }, lit = sleep != null)
             IconBtn(OndeIcons.eq, "Égaliseur", { sheets.equalizer = true }, lit = equalizer)
