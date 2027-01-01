@@ -2,6 +2,17 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.17
+
+- Compte Onde : l'icône de profil, en haut de l'accueil, relie l'app au compte que tu utilises sur le site
+- Une fois reliée, favoris, playlists, écoutes, titres écartés et réglages sont communs à l'app et au site ; la première fois, la bibliothèque de l'app s'ajoute à celle du compte
+- Sans réseau l'app continue comme avant, et envoie ce qui a changé dès que le réseau revient
+- L'app télécharge toujours ses titres elle-même ; la taille du cache et le nombre de titres préchargés restent propres à l'appareil
+- Le site Onde, ouvert sur Android, peut lancer l'app par son icône Android
+- Nouvelle apparence : l'app reprend exactement celle du site (couleurs, icônes, boutons, listes, lecteur, réglages, mode voiture), et la même organisation des écrans
+- L'accueil suit celui du site : écoutés récemment, playlists, les plus écoutés, favoris, puis les radios par style ; la bibliothèque a les onglets Playlists, Favoris, Titres et Hors-ligne
+- Dans une playlist, le bouton « Réorganiser » affiche des flèches pour monter ou descendre un titre, comme sur le site
+
 ## 1.0.16
 
 - Mode voiture : le bouton voiture en haut de l'accueil ouvre un écran pensé pour le téléphone sur son support, avec de très grandes commandes de lecture

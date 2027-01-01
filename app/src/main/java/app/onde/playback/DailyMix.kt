@@ -28,7 +28,7 @@ class DailyMixWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result = running.withLock {
         val age = System.currentTimeMillis() - app.settings.mixAt.value
-        if (!app.settings.dailyMix.value || age in 0..TimeUnit.HOURS.toMillis(10)) return Result.success()
+        if (!app.settings.dailyMix.value || app.account.state.value != null || age in 0..TimeUnit.HOURS.toMillis(10)) return Result.success()
         val history = app.library.history(150).first()
         val pool = (app.library.mostPlayed(30).first() + app.library.liked().first() + history)
             .filter { it.isSong() }.distinctBy { artistKey(it.artist) }

@@ -2,6 +2,7 @@ package app.onde
 
 import android.app.Application
 import androidx.room.Room
+import app.onde.data.Account
 import app.onde.data.Audiomack
 import app.onde.data.AutoBackup
 import app.onde.data.Bandcamp
@@ -12,6 +13,7 @@ import app.onde.data.Imports
 import app.onde.data.LibraryDao
 import app.onde.data.MIGRATION_1_2
 import app.onde.data.MIGRATION_2_3
+import app.onde.data.MIGRATION_3_4
 import app.onde.data.Radios
 import app.onde.data.Settings
 import app.onde.data.SoundCloud
@@ -37,6 +39,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -66,6 +69,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }
     val autoBackup by lazy { AutoBackup(this) }
+    val account by lazy { Account(this) }
     val updater by lazy { Updater(this, http, settings, scope) }
     val player by lazy { PlayerConnection(this) }
 
@@ -82,9 +86,11 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
-        library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().library()
+        library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().library()
         network = NetworkMonitor(this)
-        scope.launch { settings.dailyMix.flow.collect { DailyMixWorker.schedule(this@OndeApp, it) } }
+        account.start()
+        // Reliée à un compte, l'app reçoit le mix que le serveur prépare pour lui : elle ne fait plus le sien.
+        scope.launch { combine(settings.dailyMix.flow, account.state) { on, linked -> on && linked == null }.distinctUntilChanged().collect { DailyMixWorker.schedule(this@OndeApp, it) } }
         scope.launch { settings.backupFolder.flow.collect { AutoBackup.schedule(this@OndeApp, it.isNotEmpty()) } }
         scope.launch {
             settings.keepLikedOffline.flow.flatMapLatest { library.pinnedIds(it) }

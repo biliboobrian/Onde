@@ -8,7 +8,7 @@ services:
       # Lien du premier compte (administrateur) : http://serveur:8080/#/inscription/<jeton>
       # Sans jeton, le serveur en tire un au hasard et l'écrit dans ses journaux au premier démarrage.
       ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
-      # Taille du cache audio commun à tous les comptes, en Mo.
+      # Taille du cache audio commun à tous les comptes, en Mo, tant que l'administrateur ne l'a pas réglée dans le site.
       CACHE_LIMIT_MB: ${CACHE_LIMIT_MB:-20000}
       # Les titres vont dans /music quand MUSIC_DIR est renseigné ; sinon ils restent avec les données, dans /data/audio.
       AUDIO_DIR: ${MUSIC_DIR:+/music}

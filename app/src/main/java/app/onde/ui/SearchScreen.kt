@@ -15,13 +15,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -127,40 +127,23 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
     }
 
     Column(Modifier.statusBarsPadding()) {
-        TextField(
-            model.text, { editing = true; model.type(app, it) },
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).leaveWithArrows(),
-            interactionSource = touches,
-            placeholder = { Text("Titres, artistes, albums…") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (model.text.isNotEmpty()) IconButton({ model.type(app, ""); model.query = "" }) { Icon(Icons.Rounded.Close, "Effacer") }
-                else IconButton(dictate) { Icon(Icons.Rounded.Mic, "Recherche vocale") }
-            },
-            singleLine = true, shape = CircleShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit(model.text) }),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            ),
-        )
-        if (editing || model.query.isEmpty()) {
-            val history = model.text.isBlank()
+        Row(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Field(
+                model.text, { editing = true; model.type(app, it) }, "Titre, artiste, album ou lien de playlist", Modifier.weight(1f),
+                keyboard = KeyboardOptions(imeAction = ImeAction.Search), onDone = { submit(model.text) }, interaction = touches,
+                trailing = if (model.text.isEmpty()) null else ({ IconBtn(OndeIcons.close, "Effacer", { model.type(app, ""); model.query = "" }, iconSize = 20.dp) }),
+            )
+            IconBtn(OndeIcons.mic, "Dicter la recherche", dictate, tonal = true)
+        }
+        if (editing && model.text.isNotBlank() && model.suggestions.isNotEmpty()) {
             LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(bottom = BottomSpace)) {
-                if (history && recent.isEmpty()) item {
-                    Message(Icons.Rounded.Search, "Que veux-tu écouter ?", "Une recherche peut aussi lancer une radio de titres similaires.")
-                }
-                items(if (history) recent else model.suggestions) { q ->
+                items(model.suggestions) { q ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { submit(q) }.padding(start = Gutter, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { submit(q) }.padding(horizontal = Gutter, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Icon(if (history) Icons.Rounded.History else Icons.Rounded.Search, null, Modifier.alpha(0.66f))
-                        Text(q, Modifier.weight(1f).padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (history) IconButton({ app.settings.searches.value = recent - q }) { Icon(Icons.Rounded.Close, "Oublier") }
-                        else IconButton({ model.type(app, q) }) { Icon(Icons.Rounded.NorthWest, "Compléter") }
+                        Icon(OndeIcons.search, null, Modifier.size(20.dp))
+                        Text(q, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -169,49 +152,65 @@ fun SearchScreen(onRemote: (String) -> Unit, model: SearchModel = viewModel()) {
 
         val filters = remember(youtube, soundcloud, audiomack, bandcamp, hearthis) { Catalog.filters(youtube, soundcloud, audiomack, bandcamp, hearthis) }
         LaunchedEffect(filters) { if (model.filter !in filters) model.select(app, SearchFilter.Songs) }
-        PillTabs(filters, model.filter, { it.label }) { model.select(app, it) }
-        Spacer(Modifier.height(8.dp))
+        PillTabs(filters, model.filter, { it.label }) { model.filter = it; if (model.query.isNotEmpty()) model.select(app, it) }
+        val state = if (model.query.isEmpty()) null else model.results[model.filter]
+        // Toujours présente, pour que rien ne bouge quand la recherche démarre.
+        Box(Modifier.fillMaxWidth().padding(horizontal = Gutter).height(4.dp)) {
+            if (model.query.isNotEmpty() && (state == null || state == Load.Pending))
+                LinearProgressIndicator(Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)), color = Onde.primary, trackColor = Onde.surface2)
+        }
+        val columns = ((LocalLayout.current.width - Gutter * 2 + 8.dp) / 158.dp).toInt().coerceAtLeast(2)
         LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+            if (model.query.isEmpty()) {
+                if (recent.isEmpty()) item { Message(OndeIcons.search, "", "Cherche chez tous tes fournisseurs à la fois.") }
+                else item {
+                    ShelfHeader("Recherches récentes", action = "Effacer", onMore = { app.settings.searches.value = emptyList() })
+                    Chips { recent.forEach { q -> Pill(q) { submit(q) } } }
+                }
+                return@LazyColumn
+            }
             item {
-                Surface(
-                    { app.player.startRadio(model.query) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    enabled = !radioLoading, shape = CoverShape, color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (radioLoading) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-                        else Icon(Icons.Rounded.Sensors, null, Modifier.size(28.dp))
-                        Column(Modifier.padding(start = 16.dp)) {
-                            Text("Radio « ${model.query} »", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Lecture sans fin de titres similaires", Modifier.alpha(0.75f), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
+                Card(accent = true, enabled = !radioLoading, onClick = { app.player.startRadio(model.query) }) {
+                    if (radioLoading) Spinner(track = Onde.bg) else Icon(OndeIcons.radio, null)
+                    Text("Lancer une radio « ${model.query} »", Modifier.weight(1f))
                 }
             }
-            when (val state = model.results[model.filter]) {
-                null, Load.Pending -> item { Loading() }
-                is Load.Failed -> item {
-                    Message(Icons.Rounded.CloudOff, "Recherche impossible", state.message, "Réessayer") { model.load(app) }
-                }
+            when (state) {
+                null, Load.Pending -> {}
+                is Load.Failed -> item { Message(OndeIcons.offline, "Recherche impossible", state.message, "Réessayer") { model.load(app) } }
                 is Load.Done -> {
                     val r = state.value
-                    if (r.tracks.isEmpty() && r.playlists.isEmpty())
-                        item { Message(Icons.Rounded.SearchOff, "Aucun résultat", "Essaie avec d'autres mots.") }
+                    // L'artiste que la recherche nomme, s'il signe l'un des premiers titres trouvés.
+                    val wanted = model.query.trim().lowercase()
+                    val artist = r.tracks.take(8).find { it.artist.removeSuffix(" - Topic").trim().lowercase() == wanted }
+                    if (artist != null) item {
+                        val name = artist.artist.removeSuffix(" - Topic")
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { sheets.openArtist(name) }.padding(start = Gutter, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Cover(artist.cover, Modifier.size(56.dp), OndeIcons.person, shape = CircleShape)
+                            Column(Modifier.weight(1f)) {
+                                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Artiste · titres et albums", color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
+                            }
+                            Icon(OndeIcons.right, null, Modifier.size(20.dp))
+                        }
+                    }
+                    items(r.playlists.chunked(columns)) { row ->
+                        Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { p ->
+                                MediaCard(p.name, listOf(p.author, sourceName(p.url)).filter { it.isNotEmpty() }.joinToString(" · "), p.cover, { onRemote(p.url) },
+                                    modifier = Modifier.weight(1f), fill = true, icon = OndeIcons.queue)
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                     // Un titre lancé depuis la recherche est suivi de titres similaires.
                     items(r.tracks, { it.id }) { t ->
                         TrackRow(t, { app.player.play(listOf(t), radio = "Radio · ${t.title}") }, onMenu = { sheets.open(t) })
                     }
-                    items(r.playlists, { it.url }) { p ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onRemote(p.url) }.padding(horizontal = Gutter, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StackedCover(p.cover, 64.dp)
-                            Column(Modifier.padding(start = 12.dp)) {
-                                Text(p.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(p.author, sourceName(p.url)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.alpha(0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+                    if (r.tracks.isEmpty() && r.playlists.isEmpty()) item { Message(null, "", "Rien trouvé pour « ${model.query} ».") }
                 }
             }
         }

@@ -41,7 +41,7 @@ class Audio(val file: File, val size: Long, val mime: String, val available: sus
  * date est celle de la mise en cache, repoussée à chaque écoute. Les titres qu'un compte garde hors-ligne restent.
  */
 class AudioStore(
-    private val dir: File, private val db: Db, private val http: OkHttpClient, private val limit: Long,
+    private val dir: File, private val db: Db, private val http: OkHttpClient, private val limit: () -> Long,
     private val youtube: YouTube, private val soundcloud: SoundCloud, private val audiomack: Audiomack, private val bandcamp: Bandcamp,
     private val hearthis: Hearthis,
     private val scope: CoroutineScope,
@@ -312,8 +312,12 @@ class AudioStore(
         }
     }
 
+    /** Retire les titres les plus anciens si le cache dépasse sa taille, après un changement de celle-ci. */
+    fun trim() = evict()
+
     @Synchronized
     private fun evict() {
+        val limit = limit()
         var total = stats().second
         if (total <= limit) return
         val keep = db.protectedIds()

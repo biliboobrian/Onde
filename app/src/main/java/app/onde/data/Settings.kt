@@ -7,6 +7,8 @@ import app.onde.playback.EQ_BANDS
 import app.onde.playback.EqPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class ThemeMode(val label: String) { System("Système"), Dark("Sombre"), Light("Clair") }
 
@@ -14,35 +16,60 @@ enum class ThemeMode(val label: String) { System("Système"), Dark("Sombre"), Li
 class Pref<T>(private val prefs: SharedPreferences, private val write: SharedPreferences.Editor.(T) -> Unit, initial: T) {
     private val state = MutableStateFlow(initial)
     val flow: StateFlow<T> = state
+    /** Appelé quand l'utilisateur change le réglage, pas quand sa valeur arrive du compte. */
+    var onSet: ((T) -> Unit)? = null
     var value: T
         get() = state.value
-        set(v) { state.value = v; prefs.edit { write(v) } }
+        set(v) { load(v); onSet?.invoke(v) }
+
+    /** Prend la valeur venue du compte, sans la lui renvoyer. */
+    fun load(v: T) { if (state.value != v) { state.value = v; prefs.edit { write(v) } } }
 }
 
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun bool(key: String, default: Boolean) = Pref(prefs, { putBoolean(key, it) }, prefs.getBoolean(key, default))
+
+    /**
+     * Réglages qui suivent le compte, sous le même nom et la même forme que sur le site. Ceux de l'appareil n'en font
+     * pas partie : taille du cache, titres préchargés, qualité, mises à jour, sauvegardes.
+     */
+    private class Shared(val key: String, val read: () -> Any, val load: (JSONObject) -> Unit)
+    private val sharedPrefs = ArrayList<Shared>()
+    /** Reçoit chaque réglage partagé que l'utilisateur change. */
+    var onShared: ((String, Any) -> Unit)? = null
+    private fun <T> Pref<T>.share(key: String, write: (T) -> Any, read: (JSONObject) -> T?) = also { p ->
+        sharedPrefs += Shared(key, { write(p.value) }) { json -> if (json.has(key)) runCatching { read(json) }.getOrNull()?.let(p::load) }
+        p.onSet = { onShared?.invoke(key, write(it)) }
+    }
+    private fun shared(key: String, default: Boolean) = bool(key, default).share(key, { it }) { it.getBoolean(key) }
+
+    /** Valeur actuelle de tous les réglages partagés. */
+    fun shared() = JSONObject().also { json -> sharedPrefs.forEach { json.put(it.key, it.read()) } }
+    /** Applique les réglages du compte. */
+    fun loadShared(json: JSONObject) = sharedPrefs.forEach { it.load(json) }
     private fun int(key: String, default: Int) = Pref(prefs, { putInt(key, it) }, prefs.getInt(key, default))
 
     val cacheLimitMb = int("cacheLimitMb", 2048)
     val prefetchCount = int("prefetchCount", 10)
     val prefetchOnMobile = bool("prefetchOnMobile", true)
-    val offlineFallback = bool("offlineFallback", true)
-    val keepLikedOffline = bool("keepLikedOffline", false)
-    val autoplay = bool("autoplay", true)
-    val evenVolume = bool("evenVolume", true)
-    val crossfade = bool("crossfade", true)
-    val equalizer = bool("equalizer", false)
+    val offlineFallback = shared("offlineFallback", true)
+    val keepLikedOffline = shared("keepLikedOffline", false)
+    val autoplay = shared("autoplay", true)
+    val evenVolume = shared("evenVolume", true)
+    val crossfade = shared("crossfade", true)
+    val equalizer = shared("equalizer", false)
     /** Gain de chaque bande, en décibels. */
     val eqGains = Pref<List<Int>>(prefs, { putString("eqGains", it.joinToString(",")) },
         prefs.getString("eqGains", "")!!.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == EQ_BANDS.size } ?: EqPreset.Flat.gains)
+        .share("eqGains", { JSONArray(it) }) { json -> json.getJSONArray("eqGains").let { a -> List(a.length()) { i -> Math.round(a.getDouble(i)).toInt() } }.takeIf { it.size == EQ_BANDS.size } }
     val highQuality = bool("highQuality", true)
     /** Fournisseurs interrogés par les recherches et les radios ; au moins un reste actif. */
-    val youtube = bool("youtube", true)
-    val soundcloud = bool("soundcloud", true)
-    val audiomack = bool("audiomack", true)
-    val bandcamp = bool("bandcamp", true)
-    val hearthis = bool("hearthis", true)
+    val youtube = shared("youtube", true)
+    val soundcloud = shared("soundcloud", true)
+    val audiomack = shared("audiomack", true)
+    val bandcamp = shared("bandcamp", true)
+    val hearthis = shared("hearthis", true)
     val providers = object : Providers {
         override val youtube get() = this@Settings.youtube.value
         override val soundcloud get() = this@Settings.soundcloud.value
@@ -54,11 +81,11 @@ class Settings(context: Context) {
     var audiomackKeys: Pair<String, String>?
         get() = prefs.getString("audiomackKey", null)?.let { key -> prefs.getString("audiomackSecret", null)?.let { key to it } }
         set(v) = prefs.edit { putString("audiomackKey", v?.first); putString("audiomackSecret", v?.second) }
-    val amoled = bool("amoled", false)
-    val coverColors = bool("coverColors", true)
+    val amoled = shared("amoled", false)
+    val coverColors = shared("coverColors", true)
     val autoUpdate = bool("autoUpdate", true)
     private fun long(key: String, default: Long) = Pref(prefs, { putLong(key, it) }, prefs.getLong(key, default))
-    val dailyMix = bool("dailyMix", true)
+    val dailyMix = shared("dailyMix", true)
     /** Playlist du mix du jour, et date de sa dernière préparation. */
     val mixId = long("mixId", -1)
     val mixAt = long("mixAt", 0)
@@ -67,8 +94,10 @@ class Settings(context: Context) {
     val backupAt = long("backupAt", 0)
     val backupFailed = bool("backupFailed", false)
     val theme = Pref<ThemeMode>(prefs, { putInt("theme", it.ordinal) }, ThemeMode.entries[prefs.getInt("theme", 1)])
+        .share("theme", { it.name.lowercase() }) { json -> ThemeMode.entries.find { it.name.equals(json.getString("theme"), true) } }
     val searches = Pref<List<String>>(prefs, { putString("searches", it.joinToString("\n")) },
         prefs.getString("searches", "")!!.split("\n").filter { it.isNotBlank() })
+        .share("searches", { JSONArray(it) }) { json -> json.getJSONArray("searches").let { a -> List(a.length()) { i -> a.getString(i) } } }
 
     fun addSearch(q: String) { searches.value = (listOf(q) + searches.value.filter { !it.equals(q, true) }).take(12) }
 

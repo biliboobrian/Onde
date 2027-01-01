@@ -10,8 +10,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,104 +28,104 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> Unit, onLibrary: () -> Unit) {
+fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> Unit, onSearch: () -> Unit, onLibrary: () -> Unit) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
-    val history by remember { app.library.history(30) }.collectAsStateWithLifecycle(emptyList())
+    val history by remember { app.library.history(30) }.collectAsStateWithLifecycle(null)
     val most by remember { app.library.mostPlayed(18) }.collectAsStateWithLifecycle(emptyList())
     val liked by remember { app.library.liked() }.collectAsStateWithLifecycle(emptyList())
     val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(emptyList())
     val network by app.network.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
-    // Une radio par artiste écouté ou aimé.
-    val seeds = remember(history, most, liked) { (most + liked.take(20) + history).filter { it.duration < 15 * 60 }.distinctBy { it.artist }.take(12) }
 
     val mixId by app.settings.mixId.flow.collectAsStateWithLifecycle()
     val mix = playlists.find { it.id == mixId && it.count > 0 }
-    val others = playlists.filter { it.id != mix?.id }
+    val others = playlists.filter { it.id != mixId }
     val scope = rememberCoroutineScope()
 
     val preparing by app.trips.preparing.collectAsStateWithLifecycle()
     var planning by remember { mutableStateOf(false) }
-    if (planning) TripSheet(most + liked + history) { planning = false }
+    val account by app.account.state.collectAsStateWithLifecycle()
+    var signing by remember { mutableStateOf(false) }
+    if (signing) AccountDialog { signing = false }
+    if (planning) TripSheet(most + liked + history.orEmpty()) { planning = false }
 
     val tv = LocalLayout.current.tv
-    val columns = (LocalLayout.current.width / 200.dp).toInt().coerceIn(3, 4)
-    // Sur un téléphone, trois cases de front sont étroites : le texte se resserre pour ne pas couper les mots.
-    val narrow = LocalLayout.current.width < 600.dp
+    // Comme la grille du site : autant de cases d'au moins 150 dp que la largeur en contient.
+    val columns = ((LocalLayout.current.width - Gutter * 2 + 8.dp) / 158.dp).toInt().coerceAtLeast(2)
+    val hello = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY).let { if (it < 5 || it >= 18) "Bonsoir" else "Bonjour" } }
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {
-            ScreenTitle("Onde") {
-                if (!network.online) Icon(Icons.Rounded.CloudOff, "Sans réseau", Modifier.padding(12.dp), MaterialTheme.colorScheme.primary)
+            ScreenTitle(hello + (account?.name?.let { ", $it" } ?: "")) {
+                IconBtn(OndeIcons.person, if (account == null) "Se connecter à un compte Onde" else "Compte ${account?.name}", { signing = true }, lit = account != null)
                 // Une télévision ne roule pas.
-                if (!tv) IconButton(onCar) { Icon(Icons.Rounded.DirectionsCar, "Mode voiture") }
-                FilledTonalIconButton(onSettings) { Icon(Icons.Rounded.Settings, "Réglages") }
+                if (!tv) IconBtn(OndeIcons.car, "Mode voiture", onCar)
+                IconBtn(OndeIcons.settings, "Réglages", onSettings)
             }
         }
-        // Toujours présente : une case qui apparaît au chargement décalerait toutes les suivantes sous le doigt.
-        item {
-            Box(Modifier.fillMaxWidth().height(4.dp).padding(horizontal = Gutter)) {
-                if (radioLoading) LinearProgressIndicator(Modifier.fillMaxSize())
+        if (!network.online) item {
+            Card { Icon(OndeIcons.offline, null); Text("Pas de réseau : seuls les titres déjà sur cet appareil peuvent jouer.", Modifier.weight(1f)) }
+        }
+        if (mix != null) item {
+            Card(accent = true, onClick = { onPlaylist(mix.id) }) {
+                Icon(OndeIcons.sparkle, null, Modifier.size(32.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Mix du jour", fontWeight = FontWeight.Bold)
+                    Text("${titles(mix.count)} choisis d'après tes écoutes", color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
+                }
+                IconBtn(OndeIcons.play, "Lire le mix du jour", { scope.launch { app.player.play(app.library.playlistTracks(mix.id).first()) } }, filled = true)
             }
         }
         // Une télévision ne part pas en voyage.
         if (!tv) item {
-            Surface(
-                { planning = true }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
-                enabled = !preparing, shape = CoverShape, color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (preparing) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-                    else Icon(Icons.Rounded.Route, null, Modifier.size(28.dp))
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text("Préparer un trajet", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text(if (preparing) "Choix des titres en cours…" else "Des heures de musique, sans réseau", Modifier.alpha(0.75f),
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
+            Card(enabled = !preparing, onClick = { planning = true }) {
+                if (preparing) Spinner(track = Onde.bg) else Icon(OndeIcons.route, null, Modifier.size(32.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (preparing) "Trajet en préparation…" else "Préparer un trajet", fontWeight = FontWeight.Bold)
+                    Text("Une playlist de la durée de la route, gardée hors-ligne", color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
                 }
             }
         }
-        if (mix != null) item {
-            Surface(
-                { onPlaylist(mix.id) }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp),
-                shape = CoverShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(mix.cover, Modifier.size(48.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Mix du jour", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("${titles(mix.count)}, prêts sans réseau", Modifier.alpha(0.75f), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    FilledIconButton({ scope.launch { app.player.play(app.library.playlistTracks(mix.id).first()) } }) { Icon(Icons.Rounded.PlayArrow, "Lire le mix du jour") }
-                }
-            }
-        }
-        if (seeds.isNotEmpty()) item {
-            ShelfHeader("Tes radios", "Des titres similaires à ce que tu écoutes")
-            Shelf(seeds) { t ->
-                MediaCard("Radio ${t.artist}", "D'après « ${t.title} »", t.cover, { app.player.startRadio(t) },
-                    onMenu = { sheets.open(t) }, badge = Icons.Rounded.Sensors)
-            }
+        val recent = history
+        if (recent == null) item { Loading() }
+        else if (recent.isNotEmpty()) item { TrackPages("Écoutés récemment", recent) }
+        else item {
+            Message(OndeIcons.note, "Bienvenue sur Onde", "Cherche un titre ou lance une radio ci-dessous : ta musique apparaîtra ici.", "Chercher", OndeIcons.search, onSearch)
         }
         if (others.isNotEmpty()) item {
-            ShelfHeader("Tes playlists", onMore = onLibrary)
+            ShelfHeader("Playlists", onMore = { sheets.libraryTab = 0; onLibrary() })
             Shelf(others) { p -> MediaCard(p.name, titles(p.count), p.cover, { onPlaylist(p.id) }, stacked = true) }
         }
-        if (history.isNotEmpty()) item { TrackPages("Écoutés récemment", history) }
-        if (most.size >= 3) item { TrackPages("Les plus écoutés", most) }
-        item { ShelfHeader("Radios par ambiance", if (seeds.isEmpty()) "Choisis un style, la musique démarre toute seule" else null) }
-        items(moods.chunked(columns)) { pair ->
-            Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { mood ->
-                    Box(
-                        Modifier.weight(1f).height(72.dp).clip(CoverShape)
-                            .background(Brush.linearGradient(listOf(Color.hsl(mood.hue, 0.5f, 0.42f), Color.hsl((mood.hue + 40) % 360, 0.5f, 0.22f))))
-                            .clickable(enabled = !radioLoading) { app.player.startRadio(mood.name, mood.seeds) }.padding(if (narrow) 10.dp else 16.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Text(mood.name, color = Color.White, fontSize = if (narrow) 14.sp else 16.sp, lineHeight = if (narrow) 18.sp else 22.sp, fontWeight = FontWeight.Bold) }
+        if (most.isNotEmpty()) item {
+            ShelfHeader("Les plus écoutés")
+            Shelf(most) { t -> MediaCard(t.title, t.artist, t.cover, { app.player.play(most, most.indexOf(t)) }, onMenu = { sheets.open(t) }) }
+        }
+        if (liked.isNotEmpty()) item {
+            val shown = liked.take(18)
+            ShelfHeader("Favoris", onMore = { sheets.libraryTab = 1; onLibrary() })
+            Shelf(shown) { t -> MediaCard(t.title, t.artist, t.cover, { app.player.play(shown, shown.indexOf(t)) }, onMenu = { sheets.open(t) }) }
+        }
+        if (network.online) {
+            item {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = Gutter, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Radios", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    if (radioLoading) Spinner(Modifier.padding(end = 12.dp))
                 }
-                // La dernière rangée garde des cases de la même largeur.
-                repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
+            }
+            items(moods.chunked(columns)) { row ->
+                Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { mood ->
+                        Box(
+                            Modifier.weight(1f).height(72.dp).clip(CoverShape)
+                                .background(Brush.linearGradient(listOf(Color.hsl(mood.hue % 360, 0.6f, 0.42f), Color.hsl((mood.hue + 40) % 360, 0.6f, 0.28f))))
+                                .alpha(if (radioLoading) 0.4f else 1f)
+                                .clickable(enabled = !radioLoading) { app.player.startRadio(mood.name, mood.seeds) }.padding(12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Text(mood.name, color = Color.White, fontWeight = FontWeight.Bold) }
+                    }
+                    // La dernière rangée garde des cases de la même largeur.
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
@@ -145,13 +143,14 @@ private fun TrackPages(title: String, tracks: List<Track>) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val pages = tracks.chunked(3)
-    ShelfHeader(title, onShuffle = { app.player.play(tracks, shuffle = true) })
+    ShelfHeader(title)
     // Sur un écran large, plusieurs pages tiennent côte à côte.
-    val size = if (LocalLayout.current.width >= 600.dp) PageSize.Fixed(360.dp) else PageSize.Fill
-    HorizontalPager(rememberPagerState { pages.size }, contentPadding = PaddingValues(end = 40.dp), pageSize = size, verticalAlignment = Alignment.Top) { page ->
+    val size = if (LocalLayout.current.width > 380.dp) PageSize.Fixed(380.dp) else PageSize.Fill
+    HorizontalPager(rememberPagerState { pages.size }, pageSize = size, verticalAlignment = Alignment.Top) { page ->
         Column {
             pages.getOrNull(page)?.forEachIndexed { i, t ->
-                TrackRow(t, { app.player.play(tracks, page * 3 + i) }, onMenu = { sheets.open(t) })
+                // Sur le site, ces lignes sont un peu plus espacées que dans une liste.
+                TrackRow(t, { app.player.play(tracks, page * 3 + i) }, Modifier.padding(vertical = 4.dp), onMenu = { sheets.open(t) })
             }
         }
     }

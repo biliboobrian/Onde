@@ -17,7 +17,10 @@ const permission = () => navigator.permissions?.query({ name: 'microphone' as Pe
 export function micHelp(): string[] {
   const agent = navigator.userAgent
   if (/android/i.test(agent)) return standalone
-    ? ['Appuie longuement sur l\'icône d\'Onde, puis sur « Paramètres du site ».', 'Dans « Micro », choisis « Autoriser ».', 'Reviens ici et appuie sur « Réessayer ».']
+    // L'app installée n'a aucune autorisation à elle : c'est Chrome qui détient le micro et le prête au site.
+    ? ['Dans les paramètres Android : Applis › Chrome › Autorisations › Micro › Autoriser.',
+      'Dans Chrome : ⋮ › Paramètres › Paramètres des sites › Micro. Active le micro, et si Onde figure dans « Bloqué », touche-le pour l\'autoriser.',
+      'Reviens ici et appuie sur « Réessayer ».']
     : ['Touche l\'icône à gauche de l\'adresse, puis « Autorisations ».', 'Active « Micro ».', 'Reviens ici et appuie sur « Réessayer ».']
   if (/iphone|ipad/i.test(agent)) return ['Ouvre Réglages › Apps › Safari › Micro.', 'Choisis « Autoriser » ou « Demander ».', 'Reviens ici et appuie sur « Réessayer ».']
   return ['Clique sur l\'icône à gauche de l\'adresse.', 'Passe « Micro » sur « Autoriser ».', 'Appuie sur « Réessayer ».']

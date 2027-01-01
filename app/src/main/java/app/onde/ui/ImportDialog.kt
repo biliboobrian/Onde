@@ -7,10 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
@@ -73,34 +77,21 @@ fun ImportDialog(onImported: (Long) -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Importer une playlist") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    link, { link = it; error = null }, Modifier.fillMaxWidth(), enabled = !busy,
-                    label = { Text("Lien Deezer, Spotify, YouTube, SoundCloud…") }, singleLine = true, isError = error != null,
-                )
-                error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
-                Text(
-                    "La playlist doit être publique. Spotify ne donne que les 100 premiers titres.",
-                    Modifier.padding(top = 8.dp).alpha(0.66f), style = MaterialTheme.typography.bodyMedium,
-                )
-                FilledTonalButton({ picker.launch(arrayOf("*/*")) }, Modifier.padding(top = 16.dp), enabled = !busy) {
-                    Icon(Icons.Rounded.UploadFile, null); Text("Choisir un fichier CSV", Modifier.padding(start = 8.dp))
-                }
-                Text(
-                    "Pour les autres services, les listes privées ou plus longues : exporte-les en CSV avec Exportify ou TuneMyMusic.",
-                    Modifier.padding(top = 4.dp).alpha(0.66f), style = MaterialTheme.typography.bodyMedium,
-                )
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp))
-            }
-        },
-        confirmButton = { Button({ load { listOf(app.imports.fromLink(link)) } }, enabled = !busy && link.isNotBlank()) { Text("Importer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
-    )
+    Sheet(close, "Importer une playlist") {
+        Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Small("Colle le lien d'une playlist ou d'un album (Deezer, Spotify, YouTube, SoundCloud, Audiomack, Bandcamp ou hearthis.at) : Onde retrouve chaque titre chez tes fournisseurs. " +
+                "La playlist doit être publique ; Spotify ne donne que les 100 premiers titres.")
+            Field(link, { link = it; error = null }, "https://…", Modifier.fillMaxWidth(), enabled = !busy, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            error?.let { Text(it, color = Onde.danger, fontSize = 14.sp, lineHeight = 19.6.sp) }
+            Btn(if (busy) "Lecture de la liste…" else "Importer ce lien", { load { listOf(app.imports.fromLink(link)) } }, Modifier.fillMaxWidth(), enabled = !busy && link.isNotBlank())
+            Small("Ou choisis un fichier CSV exporté d'un autre service (une ligne par titre), par exemple avec Exportify ou TuneMyMusic.", Modifier.padding(top = 8.dp))
+            Btn("Choisir un fichier CSV", { picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), BtnStyle.Tonal, OndeIcons.share, enabled = !busy)
+        }
+    }
 }
+
+@Composable
+private fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
 
 /** Crée les playlists et lance la recherche des titres. Renvoie la première. */
 private suspend fun OndeApp.saveImport(lists: List<ImportedList>): Long {
@@ -126,27 +117,17 @@ fun ImportStatus(playlistId: Long) {
     var open by remember { mutableStateOf(false) }
     val left = wanted.count { !it.missing }
     val missing = wanted.filter { it.missing }
-    if (left > 0) Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
-        Text("Import en cours : ${titles(left)} à chercher", style = MaterialTheme.typography.bodyMedium)
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-    }
-    if (missing.isNotEmpty()) TextButton({ open = true }, Modifier.padding(horizontal = 12.dp)) {
+    if (left > 0) Card { Spinner(track = Onde.bg); Text("Encore ${titles(left)} à retrouver : la playlist se complète toute seule.", Modifier.weight(1f)) }
+    if (missing.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).clip(CoverShape).background(Onde.surface2).clickable { open = !open }.padding(16.dp)) {
         Text(if (missing.size > 1) "${missing.size} titres introuvables" else "1 titre introuvable")
-    }
-    if (open && missing.isNotEmpty()) AlertDialog(
-        { open = false },
-        title = { Text("Titres introuvables") },
-        text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("Aucune version assez proche sur YouTube. Tu peux les chercher à la main.", Modifier.padding(bottom = 12.dp).alpha(0.66f))
-                missing.forEach { Text("• ${SongRef(it.title, it.artist, 0).label()}", Modifier.padding(vertical = 2.dp)) }
+        if (open) {
+            missing.forEach { Small(it.let { w -> SongRef(w.title, w.artist, 0).label() }, Modifier.padding(top = 6.dp)) }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Btn("Réessayer", { open = false; app.scope.launch { app.library.retryMissing(playlistId); ImportWorker.start(app) } }, style = BtnStyle.Tonal)
+                Btn("Oublier", { open = false; app.scope.launch { app.library.forgetMissing(playlistId) } }, style = BtnStyle.Text)
             }
-        },
-        confirmButton = {
-            TextButton({ open = false; app.scope.launch { app.library.retryMissing(playlistId); ImportWorker.start(app) } }) { Text("Réessayer") }
-        },
-        dismissButton = { TextButton({ open = false; app.scope.launch { app.library.forgetMissing(playlistId) } }) { Text("Oublier") } },
-    )
+        }
+    }
 }
 
 private fun SongRef.label() = listOf(title, artist).filter { it.isNotEmpty() }.joinToString(" · ")

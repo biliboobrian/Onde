@@ -23,6 +23,7 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
+import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route
@@ -109,6 +110,20 @@ private val coverHosts = listOf("ytimg.com", "googleusercontent.com", "ggpht.com
 private val playlistHosts = listOf("youtube.com", "soundcloud.com", "audiomack.com", "bandcamp.com", "hearthis.at")
 private fun String.isUnder(hosts: List<String>) = hosts.any { this == it || endsWith(".$it") }
 
+private const val REPOSITORY = "biliboobrian/Onde"
+@Volatile private var apk: Pair<Long, String>? = null
+
+/** Adresse de l'APK de la dernière version publiée, redemandée à GitHub au plus une fois par heure. */
+private fun latestApk(): String? {
+    apk?.takeIf { System.currentTimeMillis() - it.first < 3600_000 }?.let { return it.second }
+    return runCatching {
+        app.http.newCall(Request.Builder().url("https://api.github.com/repos/$REPOSITORY/releases/latest").header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+            val assets = JSONObject(r.body!!.string()).getJSONArray("assets")
+            (0 until assets.length()).map { assets.getJSONObject(it).getString("browser_download_url") }.first { it.endsWith(".apk") }
+        }
+    }.getOrNull()?.also { apk = System.currentTimeMillis() to it } ?: apk?.second
+}
+
 fun Route.api(onde: Onde) {
     app = onde
     val db = onde.db
@@ -123,12 +138,19 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Get, "/api/invites") { app.auth.invites(user) }
     on(HttpMethod.Post, "/api/invites") { JSONObject().put("token", app.auth.newInvite(user)) }
     on(HttpMethod.Delete, "/api/invites/{id}") { app.auth.deleteInvite(user, path("id").toLong()) }
+    // Dernier APK de l'app Android : le site y renvoie quand l'app n'est pas installée. Sans réponse de GitHub, la page des versions.
+    on(HttpMethod.Get, "/api/android", Access.Open) { call.respondRedirect(latestApk() ?: "https://github.com/$REPOSITORY/releases/latest"); Sent }
     on(HttpMethod.Get, "/api/admin/users", Access.Admin) { app.auth.users() }
     on(HttpMethod.Patch, "/api/admin/users/{id}", Access.Admin) { app.auth.setAdmin(user, path("id").toLong(), body().getBoolean("admin")) }
     on(HttpMethod.Delete, "/api/admin/users/{id}", Access.Admin) { app.auth.delete(user, path("id").toLong()) }
     on(HttpMethod.Get, "/api/admin/invites", Access.Admin) { app.auth.invites(user, all = true) }
     on(HttpMethod.Post, "/api/admin/invites", Access.Admin) { JSONObject().put("token", app.auth.newInvite(user, admin = true)) }
     on(HttpMethod.Get, "/api/admin/cache", Access.Admin) { app.audio.stats().let { (count, bytes) -> JSONObject().put("tracks", count).put("bytes", bytes) } }
+    on(HttpMethod.Put, "/api/admin/cache", Access.Admin) {
+        val mb = body().getLong("limitMb")
+        if (mb !in 100..100_000_000) throw Fail(HttpStatusCode.BadRequest, "Taille de cache hors limites")
+        app.setCacheLimit(mb, user.name)
+    }
     on(HttpMethod.Get, "/api/admin/events", Access.Admin) {
         val q = call.request.queryParameters
         val types = q["types"]?.split(',')?.filter { it.isNotBlank() }?.take(20).orEmpty()
@@ -169,6 +191,11 @@ fun Route.api(onde: Onde) {
         db.update("UPDATE users SET settings = ? WHERE id = ?", text, user.id)
         merged
     }
+    // --- App Android : elle garde sa copie de la bibliothèque, envoie ce qu'elle a fait et recopie l'état du compte ---
+    fun device(b: JSONObject) = b.getString("device").takeIf { Regex("[\\w-]{8,64}").matches(it) } ?: throw Fail(HttpStatusCode.BadRequest, "Appareil inconnu")
+    on(HttpMethod.Get, "/api/sync") { Sync(app, user).state(call.request.queryParameters["rev"]) }
+    on(HttpMethod.Post, "/api/sync") { body().let { Sync(app, user).push(device(it), it.getJSONArray("ops")) } }
+    on(HttpMethod.Post, "/api/sync/merge") { body().let { Sync(app, user).merge(device(it), it) } }
     on(HttpMethod.Get, "/api/moods") { JSONArray(moods.map { JSONObject().put("name", it.name).put("hue", it.hue).put("seeds", JSONArray(it.seeds)) }) }
 
     // --- Bibliothèque ---

@@ -45,11 +45,12 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
     val bandcamp = Bandcamp(http)
     val hearthis = Hearthis(http)
     val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis)
-    /** Taille que le cache audio ne dépasse pas, en octets. */
-    val cacheLimit = cacheLimitMb * 1024 * 1024
+    /** Taille que le cache audio ne dépasse pas, en octets : celle que l'administrateur a réglée, sinon celle du lancement. */
+    @Volatile var cacheLimit = (meta("cacheLimitMb")?.toLongOrNull() ?: cacheLimitMb) * 1024 * 1024
+        private set
     /** Dossier des fichiers audio : dans les données, sauf s'il est placé ailleurs (un autre disque, par exemple). */
     val audioDir = audioDir ?: File(data, "audio")
-    val audio = AudioStore(this.audioDir, db, http, cacheLimit, youtube, soundcloud, audiomack, bandcamp, hearthis, scope)
+    val audio = AudioStore(this.audioDir, db, http, { cacheLimit }, youtube, soundcloud, audiomack, bandcamp, hearthis, scope)
     val auth = Auth(db, setupToken)
     val jobs = Jobs(this)
 
@@ -59,6 +60,14 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
     private fun meta(key: String) = db.query("SELECT value FROM meta WHERE key = ?", key) { it.getString(1) }.firstOrNull()
     private fun setMeta(key: String, value: String?) {
         if (value == null) db.update("DELETE FROM meta WHERE key = ?", key) else db.update("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", key, value)
+    }
+
+    /** Change la taille du cache audio, et retire aussitôt ce qui dépasse. */
+    fun setCacheLimit(mb: Long, by: String) {
+        setMeta("cacheLimitMb", mb.toString())
+        cacheLimit = mb * 1024 * 1024
+        db.event("cache", by, "Taille du cache audio réglée à ${megabytes(cacheLimit)}")
+        audio.trim()
     }
 
     fun settings(user: Long): JSONObject =

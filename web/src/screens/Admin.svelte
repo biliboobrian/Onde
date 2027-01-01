@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { del, get, patch, type User } from '../lib/api'
+  import { del, get, patch, put, type User } from '../lib/api'
   import { ui } from '../lib/nav.svelte'
   import { app, attempt, toast } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -32,13 +32,13 @@
   interface Event { id: number; at: number; type: string; user: string | null; detail: string }
   const kinds: Record<string, { label: string; icon: string }> = {
     download: { label: 'Téléchargement', icon: 'download' }, download_failed: { label: 'Téléchargement échoué', icon: 'block' },
-    evict: { label: 'Nettoyage du cache', icon: 'trash' }, search: { label: 'Recherche', icon: 'search' },
+    evict: { label: 'Nettoyage du cache', icon: 'trash' }, cache: { label: 'Taille du cache', icon: 'edit' }, search: { label: 'Recherche', icon: 'search' },
     role: { label: 'Droits', icon: 'person' }, register: { label: 'Inscription', icon: 'person' }, login: { label: 'Connexion', icon: 'person' }, login_failed: { label: 'Connexion refusée', icon: 'block' },
     invite: { label: 'Invitation', icon: 'link' }, user_deleted: { label: 'Compte supprimé', icon: 'trash' }, password: { label: 'Mot de passe', icon: 'edit' },
     import: { label: 'Import', icon: 'playlistAdd' }, mix: { label: 'Mix du jour', icon: 'sparkle' }, trip: { label: 'Trajet', icon: 'route' },
   }
   const filters = [
-    ['', 'Tout'], ['download,download_failed,evict', 'Téléchargements'], ['search', 'Recherches'],
+    ['', 'Tout'], ['download,download_failed,evict,cache', 'Téléchargements'], ['search', 'Recherches'],
     ['register,login,login_failed,invite,user_deleted,password,role', 'Comptes'], ['import,mix,trip', 'Playlists'],
   ]
   let filter = $state('')
@@ -65,7 +65,18 @@
   // --- Disque ---
   interface Disk { total: number; free: number; limit: number; items: { type: string; label: string; bytes: number; count: number }[] }
   let disk = $state<Disk | null>(null)
-  const loadDisk = () => get<Disk>('/api/admin/disk').then(d => { disk = d }).catch(e => toast(e.message))
+  /** Taille du cache audio en Go : celle du champ, et celle que le serveur applique. */
+  let limitGb = $state<number | null>(null)
+  let savedGb = $state(0)
+  const loadDisk = () => get<Disk>('/api/admin/disk').then(d => { disk = d; limitGb = savedGb = Math.round(d.limit / 1024 ** 3 * 10) / 10 }).catch(e => toast(e.message))
+  function saveLimit() {
+    if (!limitGb || limitGb < 0.1) return toast('La taille du cache doit être d\'au moins 0,1 Go')
+    const limitMb = Math.round(limitGb * 1024)
+    const done = async () => { if (await attempt(() => put('/api/admin/cache', { limitMb }))) toast('Taille du cache enregistrée'); loadDisk() }
+    if (limitMb * 1024 ** 2 >= audio) return void done()
+    ui.sheet = { kind: 'confirm', title: `Réduire le cache audio à ${size(limitMb * 1024 ** 2)} ?`, action: 'Réduire', done,
+      text: `Il occupe ${size(audio)} : les titres écoutés il y a le plus longtemps seront retirés du serveur. Ceux gardés hors-ligne restent.` }
+  }
   const onde = $derived(disk?.items.reduce((sum, i) => sum + i.bytes, 0) ?? 0)
   const audio = $derived(disk?.items.filter(i => i.type === 'audio').reduce((sum, i) => sum + i.bytes, 0) ?? 0)
   /** Lignes du tableau : ce que garde Onde, puis le reste du disque. */
@@ -144,5 +155,8 @@
       <div class="meter thin" style="margin-top: 6px"><span class:other={r.other} style:width="{share(r.bytes)}%"></span></div>
     </div>
   {/each}
-  <p class="pad muted small" style="padding-block: 12px">Cache audio : {size(audio)} sur {size(disk.limit)} autorisés. Au-delà, les titres écoutés il y a le plus longtemps partent en premier.</p>
+  <div class="label">Cache audio</div>
+  <label class="setting"><span class="grow">Taille maximale<span class="muted small" style="display: block">{size(audio)} sur {size(disk.limit)} autorisés. Au-delà, les titres écoutés il y a le plus longtemps partent en premier.</span></span>
+    <input class="field" type="number" min="0.1" step="any" inputmode="decimal" style="width: 88px" bind:value={limitGb} onkeydown={e => { if (e.key === 'Enter') saveLimit() }} /><span>Go</span>
+    <button class="btn text" disabled={limitGb === savedGb} onclick={saveLimit}>Enregistrer</button></label>
 {/if}

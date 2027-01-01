@@ -56,7 +56,7 @@ quelqu'un (lien à usage unique, valable 30 jours).
 | --- | --- | --- |
 | `PORT` | Port publié sur la machine | `8080` |
 | `ADMIN_SETUP_TOKEN` | Jeton du lien qui crée le premier compte | tiré au hasard, écrit dans les journaux |
-| `CACHE_LIMIT_MB` | Taille du cache audio commun ; plein, les titres écoutés il y a le plus longtemps partent | `20000` |
+| `CACHE_LIMIT_MB` | Taille du cache audio commun ; plein, les titres écoutés il y a le plus longtemps partent. Valeur de départ : une fois réglée dans Réglages → Disque, c'est ce réglage qui compte | `20000` |
 | `MUSIC_DIR` | Dossier de la machine où ranger les fichiers audio (un autre disque, par exemple) | vide : dans le volume `onde-data` |
 | `TZ` | Fuseau horaire (le mix du jour se prépare la nuit) | `Europe/Paris` |
 

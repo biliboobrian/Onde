@@ -9,9 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.onde.data.moods
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import app.onde.data.SearchFilter
 import app.onde.data.Track
 import app.onde.data.errorText
@@ -43,7 +45,7 @@ import kotlinx.coroutines.launch
 
 private enum class CarPage { Home, Playing, Playlists, Radios }
 
-private class CarEntry(val title: String, val subtitle: String, val cover: String? = null, val hue: Float? = null, val play: () -> Unit)
+private class CarEntry(val title: String, val subtitle: String, val play: () -> Unit)
 
 private val Pad = 24.dp
 private val Gap = 16.dp
@@ -109,255 +111,213 @@ fun CarScreen(onExit: () -> Unit) {
         Unit
     }
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(Pad)) {
+    val open = { target: CarPage -> page = target }
+    val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
+    // Une radio met quelques secondes à démarrer : le lecteur s'affiche quand elle joue.
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(state.track?.id, radioLoading) { if (waiting && !radioLoading) { waiting = false; if (state.track != null) page = CarPage.Playing } }
+    val radio by app.radio.collectAsStateWithLifecycle()
+    val network by app.network.flow.collectAsStateWithLifecycle()
+
+    Box(Modifier.fillMaxSize().background(Onde.bg)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
             val wide = maxWidth > maxHeight
-            when (page) {
-                CarPage.Playing -> if (state.track == null) LaunchedEffect(Unit) { page = CarPage.Home } else Playing(state, wide, maxWidth, maxHeight, dictate) { page = CarPage.Home }
-                CarPage.Home -> Home(state, wide, searching, dictate, start, { page = it }, onExit)
-                CarPage.Playlists -> {
-                    val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(emptyList())
-                    // Le mix du jour a déjà sa case.
-                    val entries = playlists.filter { it.count > 0 && it.id != app.settings.mixId.value }.map { p ->
-                        CarEntry(p.name, titles(p.count), p.cover) {
-                            scope.launch { start(app.library.playlistTracks(p.id).first(), false, "Cette playlist est vide") }
+            val track = state.track
+            val body: @Composable (Modifier) -> Unit = { m ->
+                Box(m) {
+                    when (page) {
+                        CarPage.Playing -> if (track == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Rien en lecture", color = Onde.muted, fontSize = 22.sp) } else Playing(state, wide)
+                        CarPage.Home -> Tiles(wide, searching, network.online, dictate, start, open)
+                        CarPage.Playlists -> {
+                            val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(emptyList())
+                            val entries = playlists.filter { it.count > 0 && it.id != app.settings.mixId.value }.map { p ->
+                                CarEntry(p.name, titles(p.count)) { scope.launch { start(app.library.playlistTracks(p.id).first(), true, "Cette playlist est vide") } }
+                            }
+                            PagedList(entries, wide, radioLoading)
                         }
+                        CarPage.Radios -> PagedList(moods.map { m -> CarEntry(m.name, "Radio") { waiting = true; app.player.startRadio(m.name, m.seeds) } }, wide, radioLoading)
                     }
-                    PagedList("Playlists", "Aucune playlist pour l'instant", entries, wide, maxHeight) { page = CarPage.Home }
-                }
-                CarPage.Radios -> {
-                    val most by remember { app.library.mostPlayed(18) }.collectAsStateWithLifecycle(emptyList())
-                    val liked by remember { app.library.liked() }.collectAsStateWithLifecycle(emptyList())
-                    val loading by app.player.radioLoading.collectAsStateWithLifecycle()
-                    // Une radio lancée par style met quelques secondes à trouver ses titres : le lecteur s'ouvre quand elle démarre.
-                    var waiting by remember { mutableStateOf(false) }
-                    val playing = state.track?.id
-                    LaunchedEffect(playing, loading) { if (waiting && !loading) { waiting = false; if (playing != null) page = CarPage.Playing } }
-                    val entries = remember(most, liked) {
-                        (most + liked.take(20)).filter { it.duration < 15 * 60 }.distinctBy { it.artist }.take(8).map { t ->
-                            CarEntry("Radio ${t.artist}", "D'après « ${t.title} »", t.cover) { app.player.startRadio(t); page = CarPage.Playing }
-                        } + moods.map { m -> CarEntry(m.name, "Radio par ambiance", hue = m.hue) { waiting = true; app.player.startRadio(m.name, m.seeds) } }
-                    }
-                    PagedList("Radios", "", entries, wide, maxHeight, loading) { page = CarPage.Home }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)) { data ->
-                Snackbar(shape = RowShape) { Text(data.visuals.message, Modifier.padding(vertical = 8.dp), fontSize = 20.sp, lineHeight = 26.sp) }
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                body(Modifier.weight(1f).fillMaxHeight())
+                // Téléphone couché : pas de titre, les trois boutons de navigation restent à droite, toujours à la même place.
+                Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BigBtn(OndeIcons.close, "Quitter le mode voiture", Modifier.weight(1f).fillMaxWidth(), icon = 36.dp, onClick = onExit)
+                    BigBtn(OndeIcons.bars, "Lecture en cours", Modifier.weight(1f).fillMaxWidth(), icon = 36.dp, lit = page == CarPage.Playing, enabled = track != null) { open(CarPage.Playing) }
+                    BigBtn(OndeIcons.apps, "Menu du mode voiture", Modifier.weight(1f).fillMaxWidth(), icon = 36.dp, lit = page == CarPage.Home) { open(CarPage.Home) }
+                }
+            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (page == CarPage.Home) BigBtn(OndeIcons.close, "Quitter le mode voiture", Modifier.size(76.dp), onClick = onExit)
+                    else BigBtn(OndeIcons.apps, "Accueil du mode voiture", Modifier.size(76.dp)) { open(CarPage.Home) }
+                    Text(
+                        when (page) { CarPage.Home -> "Mode voiture"; CarPage.Playing -> radio ?: "Lecture"; CarPage.Playlists -> "Playlists"; CarPage.Radios -> "Radios" },
+                        Modifier.weight(1f), fontSize = 26.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (track != null && page != CarPage.Playing) BigBtn(OndeIcons.bars, "Lecture en cours", Modifier.size(76.dp), lit = true) { open(CarPage.Playing) }
+                }
+                body(Modifier.weight(1f).fillMaxWidth())
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)) { Toast(it.visuals.message, large = true) }
         }
     }
 }
 
+/** Gros bouton du mode voiture : 76 dp, coins de 24 dp. */
 @Composable
-private fun Home(
-    state: PlayerState, wide: Boolean, searching: Boolean, dictate: () -> Unit,
-    start: (List<Track>, Boolean, String) -> Unit, open: (CarPage) -> Unit, onExit: () -> Unit,
-) {
+private fun BigBtn(
+    glyph: ImageVector, label: String, modifier: Modifier, icon: Dp = 32.dp, lit: Boolean = false, enabled: Boolean = true,
+    color: Color = if (lit) Onde.container else Onde.surface2, tint: Color = if (lit) Onde.primary else Onde.text, shape: RoundedCornerShape = RowShape, onClick: () -> Unit,
+) = Box(
+    modifier.clip(shape).background(color).clickable(enabled = enabled, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f), contentAlignment = Alignment.Center,
+) { Icon(glyph, label, Modifier.size(icon), tint) }
+
+@Composable
+private fun Tiles(wide: Boolean, searching: Boolean, online: Boolean, dictate: () -> Unit, start: (List<Track>, Boolean, String) -> Unit, open: (CarPage) -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    val colors = MaterialTheme.colorScheme
+    val mixId by app.settings.mixId.flow.collectAsStateWithLifecycle()
     val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-        { m -> Tile("Dire un titre", Icons.Rounded.Mic, m, colors.primary, colors.onPrimary, colors.onPrimary, busy = searching, onClick = dictate) },
-        { m ->
-            Tile("Mix du jour", Icons.Rounded.AutoAwesome, m) {
-                scope.launch { start(app.library.playlistTracks(app.settings.mixId.value).first(), false, "Le mix du jour n'est pas encore prêt") }
-            }
-        },
-        { m -> Tile("Favoris", Icons.Rounded.Favorite, m) { scope.launch { start(app.library.liked().first(), true, "Aucun favori pour l'instant") } } },
-        { m -> Tile("Playlists", Icons.AutoMirrored.Rounded.QueueMusic, m) { open(CarPage.Playlists) } },
-        { m -> Tile("Radios", Icons.Rounded.Sensors, m) { open(CarPage.Radios) } },
-        { m ->
-            Tile("Hors ligne", Icons.Rounded.DownloadDone, m) {
-                scope.launch { start(app.library.tracks(app.cache.status.value.complete.toList()), true, "Aucun titre en cache pour l'instant") }
-            }
-        },
+        { m -> Tile(if (searching) "Je cherche…" else "Dire un titre", OndeIcons.mic, m, accent = true, busy = searching, enabled = online, onClick = dictate) },
+        { m -> Tile("Mix du jour", OndeIcons.sparkle, m, enabled = mixId >= 0) { scope.launch { start(app.library.playlistTracks(mixId).first(), false, "Le mix du jour n'est pas encore prêt") } } },
+        { m -> Tile("Favoris", OndeIcons.heart, m) { scope.launch { start(app.library.liked().first(), true, "Aucun favori pour l'instant") } } },
+        { m -> Tile("Playlists", OndeIcons.queue, m) { open(CarPage.Playlists) } },
+        { m -> Tile("Radios", OndeIcons.radio, m, enabled = online) { open(CarPage.Radios) } },
+        { m -> Tile("Hors ligne", OndeIcons.downloaded, m) { scope.launch { start(app.library.tracks(app.cache.status.value.complete.toList()), true, "Aucun titre sur cet appareil") } } },
     )
-    Column(verticalArrangement = Arrangement.spacedBy(Gap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         tiles.chunked(if (wide) 3 else 2).forEach { row ->
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) { row.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
-        }
-        Row(Modifier.height(72.dp), horizontalArrangement = Arrangement.spacedBy(Gap)) {
-            CarButton(Icons.Rounded.Close, "Quitter le mode voiture", Modifier.width(72.dp).fillMaxHeight(), RowShape, colors.surfaceContainer, size = 30.dp, onClick = onExit)
-            val track = state.track
-            if (track != null) Surface({ open(CarPage.Playing) }, Modifier.weight(1f).fillMaxHeight(), shape = RowShape, color = colors.surfaceContainer) {
-                Row(Modifier.padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(track.cover, Modifier.size(52.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(track.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, Modifier.alpha(0.7f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    CarButton(
-                        if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) "Pause" else "Lecture",
-                        Modifier.size(if (wide) 88.dp else 72.dp, 56.dp), RoundedCornerShape(18.dp), colors.primary, colors.onPrimary, 32.dp, onClick = app.player::toggle,
-                    )
-                    // Sur un écran étroit, le titre a besoin de la place.
-                    if (wide) CarButton(Icons.Rounded.SkipNext, "Titre suivant", Modifier.padding(start = 8.dp).size(88.dp, 56.dp), RoundedCornerShape(18.dp),
-                        colors.surfaceContainerHighest, size = 32.dp, onClick = app.player::next)
-                }
-            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
         }
     }
 }
 
 @Composable
-private fun Playing(state: PlayerState, wide: Boolean, width: Dp, height: Dp, dictate: () -> Unit, onHome: () -> Unit) {
+private fun Tile(label: String, icon: ImageVector, modifier: Modifier, accent: Boolean = false, busy: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val content = if (accent) Onde.onPrimary else Onde.text
+    Column(
+        modifier.clip(TileShape).background(if (accent) Onde.primary else Onde.surface2).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled && !busy) 1f else 0.4f),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (busy) Spinner(color = content, track = Color.Transparent) else Icon(icon, null, Modifier.size(44.dp), content)
+        Text(label, color = content, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Playing(state: PlayerState, wide: Boolean) {
     val app = LocalApp.current
     val track = state.track ?: return
-    val colors = MaterialTheme.colorScheme
-    val saved by remember(track.id) { app.library.track(track.id) }.collectAsStateWithLifecycle(null)
-    val liked = (saved?.likedAt ?: 0) > 0
-    val like = { app.scope.launch { app.library.setLiked(track, !liked) }; Unit }
+    val liked = track.id in LocalLiked.current
     val position by produceState(app.player.position, track.id, state.playing) {
         while (true) { value = app.player.position; delay(if (state.playing) 500 else 1000) }
     }
-    val duration = app.player.duration
+    var seeking by remember(track.id) { mutableStateOf<Float?>(null) }
+    val duration = app.player.duration.coerceAtLeast(1)
 
-    val titles: @Composable (Modifier) -> Unit = { m ->
-        Column(m) {
-            Text(track.title, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, Modifier.alpha(0.7f), fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-    val progress: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LinearProgressIndicator(
-                { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f }, Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                trackColor = colors.surfaceContainerHighest, gapSize = 0.dp, drawStopIndicator = {},
-            )
-            Row(Modifier.fillMaxWidth().alpha(0.7f), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(position), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (duration > 0) formatTime(duration) else "", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val side: @Composable (Modifier) -> Unit = { m ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column {
+                Text(track.title, fontSize = 30.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, color = Onde.muted, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column {
+                val at = seeking ?: position.toFloat().coerceIn(0f, duration.toFloat())
+                Range(at, { seeking = it }, Modifier.fillMaxWidth(), 0f..duration.toFloat(), step = 1000f, trackHeight = 20.dp, thumb = 40.dp, height = 56.dp,
+                    onDone = { seeking?.let { app.player.seek(it.toLong()) }; seeking = null })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatTime(at.toLong()), color = Onde.muted, fontSize = 18.sp)
+                    Text(formatTime(duration), color = Onde.muted, fontSize = 18.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), if (wide) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                val small = if (wide) Modifier.weight(1f).height(76.dp) else Modifier.size(76.dp)
+                BigBtn(OndeIcons.previous, "Titre précédent", small, icon = 52.dp, onClick = app.player::previous)
+                Box(
+                    (if (wide) Modifier.weight(1.5f).height(108.dp) else Modifier.size(108.dp)).clip(RoundedCornerShape(36.dp)).background(Onde.primary)
+                        .clickable(role = Role.Button, onClick = app.player::toggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.loading) Spinner(color = Onde.onPrimary, track = Color.Transparent)
+                    else Icon(if (state.playing) OndeIcons.pause else OndeIcons.play, if (state.playing) "Pause" else "Lecture", Modifier.size(60.dp), Onde.onPrimary)
+                }
+                BigBtn(OndeIcons.next, "Titre suivant", small, icon = 52.dp, onClick = app.player::next)
+                BigBtn(if (liked) OndeIcons.heartFilled else OndeIcons.heart, if (liked) "Retirer des favoris" else "Ajouter aux favoris", small, icon = 40.dp,
+                    tint = if (liked) Onde.primary else Onde.text) { app.scope.launch { app.library.setLiked(track, !liked) } }
             }
         }
     }
-    val controls: @Composable RowScope.(Dp) -> Unit = { h ->
-        CarButton(Icons.Rounded.SkipPrevious, "Titre précédent", Modifier.weight(1f).height(h), TileShape, colors.surfaceContainerHighest, size = 48.dp, onClick = app.player::previous)
-        Surface(app.player::toggle, Modifier.width(if (wide) 152.dp else 130.dp).height(h), shape = TileShape, color = colors.primary, contentColor = colors.onPrimary) {
-            Box(contentAlignment = Alignment.Center) {
-                if (state.loading) CircularProgressIndicator(Modifier.size(48.dp), colors.onPrimary, 5.dp)
-                else Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) "Pause" else "Lecture", Modifier.size(64.dp))
-            }
-        }
-        CarButton(Icons.Rounded.SkipNext, "Titre suivant", Modifier.weight(1f).height(h), TileShape, colors.surfaceContainerHighest, size = 48.dp, onClick = app.player::next)
-    }
-    val heart = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
-    val heartLabel = if (liked) "Retirer des favoris" else "Ajouter aux favoris"
-    val home: @Composable () -> Unit = {
-        CarButton(Icons.Rounded.Apps, "Choisir autre chose", Modifier.size(72.dp, 64.dp), RoundedCornerShape(20.dp), colors.surfaceContainer, size = 32.dp, onClick = onHome)
-    }
-
-    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(track.cover, Modifier.size(minOf(height, width * 0.4f)), fullSize = true)
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Gap)) { titles(Modifier.weight(1f)); home() }
-            progress()
-            Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                CarButton(heart, heartLabel, Modifier.size(64.dp, 112.dp), TileShape, colors.surfaceContainer, colors.primary, 32.dp, onClick = like)
-                controls(112.dp)
-            }
-        }
-    } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Mode voiture", Modifier.alpha(0.7f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            home()
-        }
-        // Les commandes occupent environ 460 dp ; la pochette prend le reste.
-        Cover(track.cover, Modifier.align(Alignment.CenterHorizontally).size(minOf(width, (height - 460.dp).coerceAtLeast(96.dp))), fullSize = true)
-        titles(Modifier.fillMaxWidth())
-        progress()
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { controls(120.dp) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LabelButton(heart, if (liked) "Aimé" else "Favori", Modifier.weight(1f), like)
-            LabelButton(Icons.Rounded.Mic, "Voix", Modifier.weight(1f), dictate)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val shape = RoundedCornerShape(24.dp)
+        val w = maxWidth
+        val h = maxHeight
+        if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(track.cover, Modifier.size(minOf(w * 0.4f, h * 0.62f)), fullSize = true, shape = shape)
+            side(Modifier.weight(1f))
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+            Cover(track.cover, Modifier.align(Alignment.CenterHorizontally).size(minOf(w * 0.7f, h * 0.42f)), fullSize = true, shape = shape)
+            side(Modifier.fillMaxWidth())
         }
     }
 }
 
-/** Liste sans défilement : autant de lignes que l'écran en montre, et deux boutons pour changer de page. */
+/** Liste sans défilement : autant de cases que l'écran en montre, et deux boutons pour changer de page. */
 @Composable
-private fun PagedList(title: String, empty: String, entries: List<CarEntry>, wide: Boolean, height: Dp, busy: Boolean = false, onBack: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    // En-tête, et en portrait la rangée de boutons, déduits de la hauteur.
-    val rows = ((height - (if (wide) 70.dp else 166.dp)) / 80.dp).toInt().coerceAtLeast(2)
-    val pages = entries.chunked(rows)
+private fun PagedList(entries: List<CarEntry>, wide: Boolean, busy: Boolean) {
     var index by rememberSaveable { mutableIntStateOf(0) }
-    if (index > pages.lastIndex) index = maxOf(0, pages.lastIndex)
-    val previous: @Composable (Modifier) -> Unit = { m ->
-        CarButton(Icons.Rounded.KeyboardArrowUp, "Page précédente", m.alpha(if (index > 0) 1f else 0.4f), RowShape, colors.surfaceContainerHighest, size = 44.dp, enabled = index > 0) { index-- }
-    }
-    val next: @Composable (Modifier) -> Unit = { m ->
-        CarButton(Icons.Rounded.KeyboardArrowDown, "Page suivante", m.alpha(if (index < pages.lastIndex) 1f else 0.4f), RowShape, colors.surfaceContainerHighest, size = 44.dp,
-            enabled = index < pages.lastIndex) { index++ }
-    }
-    val counter: @Composable () -> Unit = {
-        Text("${index + 1} / ${maxOf(1, pages.size)}", Modifier.alpha(0.7f).widthIn(min = 72.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-    }
+    // Connu une fois la place mesurée.
+    var pageCount by remember { mutableIntStateOf(1) }
     val list: @Composable (Modifier) -> Unit = { m ->
-        Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.height(60.dp), horizontalArrangement = Arrangement.spacedBy(Gap), verticalAlignment = Alignment.CenterVertically) {
-                CarButton(Icons.Rounded.ArrowBackIosNew, "Retour", Modifier.size(72.dp, 60.dp), RoundedCornerShape(20.dp), colors.surfaceContainer, size = 28.dp, onClick = onBack)
-                Text(title, Modifier.weight(1f), fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                if (busy) CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 4.dp)
-            }
-            if (entries.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(empty, Modifier.alpha(0.7f), fontSize = 22.sp, textAlign = TextAlign.Center)
-            }
-            pages.getOrNull(index)?.forEach { e ->
-                Surface(e.play, Modifier.weight(1f).fillMaxWidth(), enabled = !busy, shape = RowShape, color = colors.surfaceContainer) {
-                    Row(Modifier.padding(start = 12.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (e.hue != null) Box(
-                            Modifier.size(60.dp).clip(CoverShape)
-                                .background(Brush.linearGradient(listOf(Color.hsl(e.hue, 0.5f, 0.42f), Color.hsl((e.hue + 40) % 360, 0.5f, 0.22f)))),
-                        ) else Cover(e.cover, Modifier.size(60.dp), Icons.AutoMirrored.Rounded.QueueMusic)
-                        Column(Modifier.padding(start = 18.dp)) {
-                            Text(e.title, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(e.subtitle, Modifier.alpha(0.7f), fontSize = 17.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(m) {
+            // Une colonne par tranche de 280 dp, une ligne par tranche de 80 dp (12 dp d'écart) : un téléphone couché en a deux de quatre.
+            val columns = ((maxWidth + 12.dp) / 292.dp).toInt().coerceAtLeast(1)
+            val lines = ((maxHeight + 12.dp) / 92.dp).toInt().coerceAtLeast(1)
+            val pages = entries.chunked(columns * lines)
+            val current = index.coerceIn(0, maxOf(0, pages.lastIndex))
+            SideEffect { pageCount = maxOf(1, pages.size); if (index != current) index = current }
+            if (entries.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Rien à afficher", color = Onde.muted, fontSize = 22.sp) }
+            else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val shown = pages[current].chunked(columns)
+                repeat(lines) { line ->
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        repeat(columns) { column ->
+                            val e = shown.getOrNull(line)?.getOrNull(column)
+                            if (e == null) Spacer(Modifier.weight(1f))
+                            else Line(e, wide, !busy, Modifier.weight(1f).fillMaxHeight())
                         }
                     }
                 }
             }
-            // Une dernière page incomplète garde des lignes de la même hauteur.
-            repeat(rows - (pages.getOrNull(index)?.size ?: rows)) { Spacer(Modifier.weight(1f)) }
         }
     }
-    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
+    val count: @Composable () -> Unit = {
+        Text("${index + 1} / $pageCount" + if (busy) " · recherche…" else "", color = Onde.muted, textAlign = TextAlign.Center)
+    }
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         list(Modifier.weight(1f).fillMaxHeight())
-        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            previous(Modifier.weight(1f).fillMaxWidth()); counter(); next(Modifier.weight(1f).fillMaxWidth())
+        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BigBtn(OndeIcons.up, "Page précédente", Modifier.weight(1f).fillMaxWidth(), icon = 36.dp, enabled = index > 0) { index-- }
+            count()
+            BigBtn(OndeIcons.down, "Page suivante", Modifier.weight(1f).fillMaxWidth(), icon = 36.dp, enabled = index < pageCount - 1) { index++ }
         }
-    } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         list(Modifier.weight(1f).fillMaxWidth())
-        Row(Modifier.height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            previous(Modifier.weight(1f).fillMaxHeight()); counter(); next(Modifier.weight(1f).fillMaxHeight())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            BigBtn(OndeIcons.up, "Page précédente", Modifier.size(120.dp, 76.dp), icon = 36.dp, enabled = index > 0) { index-- }
+            count()
+            BigBtn(OndeIcons.down, "Page suivante", Modifier.size(120.dp, 76.dp), icon = 36.dp, enabled = index < pageCount - 1) { index++ }
         }
     }
 }
 
 @Composable
-private fun Tile(
-    label: String, icon: ImageVector, modifier: Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHighest, content: Color = MaterialTheme.colorScheme.onSurface,
-    tint: Color = MaterialTheme.colorScheme.primary, busy: Boolean = false, onClick: () -> Unit,
-) = Surface(onClick, modifier, enabled = !busy, shape = TileShape, color = color, contentColor = content) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        if (busy) CircularProgressIndicator(Modifier.size(40.dp), tint, 4.dp) else Icon(icon, null, Modifier.size(40.dp), tint)
-        Text(label, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+private fun Line(e: CarEntry, wide: Boolean, enabled: Boolean, modifier: Modifier) {
+    val box = modifier.clip(RowShape).background(Onde.surface2).clickable(enabled = enabled, role = Role.Button, onClick = e.play).alpha(if (enabled) 1f else 0.4f)
+    val name: @Composable (Modifier) -> Unit = { Text(e.title, it, fontSize = 24.sp, lineHeight = 33.6.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val detail: @Composable () -> Unit = { Text(e.subtitle, color = Onde.muted, fontSize = 18.sp, lineHeight = 25.2.sp, maxLines = 1) }
+    // Téléphone couché : le nom garde toute la largeur de sa case, le détail passe dessous.
+    if (wide) Column(box.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) { name(Modifier); detail() }
+    else Row(box.padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { name(Modifier.weight(1f)); detail() }
 }
-
-@Composable
-private fun CarButton(
-    icon: ImageVector, label: String, modifier: Modifier, shape: RoundedCornerShape, color: Color,
-    tint: Color = MaterialTheme.colorScheme.onSurface, size: Dp = 40.dp, enabled: Boolean = true, onClick: () -> Unit,
-) = Surface(onClick, modifier, enabled = enabled, shape = shape, color = color, contentColor = tint) {
-    Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(size)) }
-}
-
-@Composable
-private fun LabelButton(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) =
-    Surface(onClick, modifier.height(84.dp), shape = RowShape, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(28.dp), MaterialTheme.colorScheme.primary)
-            Text(label, Modifier.padding(start = 10.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
-    }

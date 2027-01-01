@@ -2,6 +2,7 @@
   // Icônes dessinées au trait ; celles de lecture sont pleines pour se lire de loin.
   const strokes: Record<string, string> = {
     home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+    android: 'M4.5 17a7.5 7.5 0 0 1 15 0zM7.5 6l1.8 3.2M16.5 6l-1.8 3.2M9 13.5h.01M15 13.5h.01',
     search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5',
     library: 'M6 3h12v18l-6-4-6 4z',
     settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',

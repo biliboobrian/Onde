@@ -60,14 +60,20 @@ class AudioCache(private val app: OndeApp) {
 
     val dataSourceFactory: DataSource.Factory get() = factory
 
+    private var known: Set<String>? = null
+
     init {
         changes.tryEmit(Unit)
         app.scope.launch(Dispatchers.IO) {
             changes.collect {
                 val pins = pinnedState.value.orEmpty()
                 val sizes = cache.keys.associateWith { cache.getCachedBytes(it, 0, Long.MAX_VALUE) }
+                val complete = sizes.keys.filterTo(HashSet(), ::isComplete)
+                // Titres complets depuis le dernier passage : le compte, s'il y en a un, en est averti. Le premier passage ne fait que l'inventaire.
+                known?.let { before -> complete.filter { it !in before }.forEach { app.account.downloaded(it, sizes[it] ?: 0) } }
+                known = complete
                 state.value = Status(
-                    complete = sizes.keys.filterTo(HashSet(), ::isComplete),
+                    complete = complete,
                     bytes = sizes.values.sum(),
                     pinnedBytes = sizes.filterKeys { it in pins }.values.sum(),
                 )

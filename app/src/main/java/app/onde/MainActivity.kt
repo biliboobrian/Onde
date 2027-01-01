@@ -20,8 +20,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +31,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.updater.checkOnOpen(launching)
+        app.account.sync()
         launching = false
     }
 
@@ -96,9 +99,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Root(val route: String, val label: String, val icon: ImageVector) {
-    Home("home", "Accueil", Icons.Rounded.Home),
-    Search("search", "Recherche", Icons.Rounded.Search),
-    Library("library", "Bibliothèque", Icons.Rounded.Bookmark),
+    Home("home", "Accueil", OndeIcons.home),
+    Search("search", "Recherche", OndeIcons.search),
+    Library("library", "Bibliothèque", OndeIcons.library),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +111,10 @@ private fun App() {
     val player by app.player.state.collectAsStateWithLifecycle()
     val coverColors by app.settings.coverColors.flow.collectAsStateWithLifecycle()
     val seed = rememberCoverSeed(player.track?.cover)
+    // Sans « Couleurs de la pochette », tout garde la teinte du site.
+    val hue = if (coverColors) seed else DefaultSeed
+    val liked by remember { app.library.liked() }.collectAsStateWithLifecycle(emptyList())
+    val likedSet = remember(liked) { liked.mapTo(HashSet()) { it.id } }
     val sheets = remember { Sheets() }
     val context = LocalContext.current
     val tv = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
@@ -121,9 +128,9 @@ private fun App() {
         LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
-    CompositionLocalProvider(LocalSheets provides sheets) {
-        OndeTheme(if (coverColors) seed else DefaultSeed) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    CompositionLocalProvider(LocalSheets provides sheets, LocalLiked provides likedSet) {
+        OndeTheme(hue) {
+            Surface(Modifier.fillMaxSize(), color = Onde.bg, contentColor = Onde.text) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val layout = Layout.of(maxWidth, maxHeight, tv, player.track != null)
                     val nav = rememberNavController()
@@ -148,17 +155,13 @@ private fun App() {
                         // Les bords d'une télévision peuvent être rognés.
                         Row(Modifier.fillMaxSize().padding(horizontal = if (tv) 24.dp else 0.dp, vertical = if (tv) 12.dp else 0.dp)) {
                             // Trois groupes pour la télécommande : gauche et droite passent de l'un à l'autre, où que soit leur contenu.
-                            if (layout.rail) NavigationRail(Modifier.focusGroup(), containerColor = Color.Transparent) {
-                                Spacer(Modifier.weight(1f))
-                                Root.entries.forEach { r ->
-                                    NavigationRailItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) }, Modifier.padding(vertical = 8.dp))
-                                }
-                                Spacer(Modifier.weight(1f))
-                            }
+                            if (layout.rail) Column(
+                                Modifier.width(88.dp).fillMaxHeight().focusGroup(), Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                            ) { Root.entries.forEach { r -> NavItem(r, root == r, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { nav.navigateRoot(r) } } }
                             Box(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
                                 NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
                                     val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
-                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, { car = true }, openPlaylist) { nav.navigateRoot(Root.Library) } }
+                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, { car = true }, openPlaylist, { nav.navigateRoot(Root.Search) }) { nav.navigateRoot(Root.Library) } }
                                     composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
                                     composable(Root.Library.route) { LibraryScreen(openPlaylist) }
                                     composable("artist/{name}") { entry ->
@@ -173,34 +176,31 @@ private fun App() {
                                     }
                                 }
 
-                                // Garde l'heure et la batterie lisibles quand le contenu défile dessous.
-                                val tint = MaterialTheme.colorScheme.background
+                                // Comme sur le site, rien ne défile sous l'heure et la batterie.
+                                val tint = Onde.bg
                                 Spacer(
                                     Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-                                        .background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0.85f), 1f to Color.Transparent))
+                                        .background(tint)
                                 )
 
-                                if (!layout.rail) NavigationBar(
-                                    Modifier.align(Alignment.BottomCenter).height(barHeight).graphicsLayer { translationY = size.height * progress.value },
-                                ) {
-                                    Root.entries.forEach { r ->
-                                        NavigationBarItem(root == r, { nav.navigateRoot(r) }, { Icon(r.icon, r.label) })
-                                    }
-                                }
+                                if (!layout.rail) Row(
+                                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(barHeight).graphicsLayer { translationY = size.height * progress.value }
+                                        .background(Onde.surface).padding(bottom = inset),
+                                ) { Root.entries.forEach { r -> NavItem(r, root == r, Modifier.weight(1f).fillMaxHeight()) { nav.navigateRoot(r) } } }
 
-                                if (!layout.panel) OndeTheme(seed) { PlayerSheet(progress, barHeight) }
+                                if (!layout.panel) OndeTheme(hue) { PlayerSheet(progress, barHeight) }
                                 // En haut quand le lecteur est ouvert, pour ne pas masquer ses commandes.
                                 val expanded by remember { derivedStateOf { progress.value > 0.5f } }
                                 SnackbarHost(
                                     snackbar,
                                     if (expanded) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
                                     else Modifier.align(Alignment.BottomCenter).padding(bottom = BottomSpace - 8.dp),
-                                )
+                                ) { Toast(it.visuals.message) }
                             }
-                            if (layout.panel && player.track != null) OndeTheme(seed) { PlayerPanel(Modifier.width(Layout.Panel).fillMaxHeight().focusGroup()) }
+                            if (layout.panel && player.track != null) OndeTheme(hue) { PlayerPanel(Modifier.width(Layout.Panel).fillMaxHeight().focusGroup()) }
                         }
                         // Par-dessus tout le reste, aux couleurs de la pochette comme le lecteur.
-                        if (car) OndeTheme(seed) { CarScreen { car = false } }
+                        if (car) OndeTheme(hue) { CarScreen { car = false } }
                         SheetHost(sheets)
                         ImportDialog { id ->
                             scope.launch { progress.animateTo(0f) }
@@ -211,6 +211,20 @@ private fun App() {
                 }
             }
         }
+    }
+}
+
+/** Onglet : l'icône dans une pilule, teintée quand il est choisi, et son nom dessous. */
+@Composable
+private fun NavItem(root: Root, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (on) Onde.primary else Onde.muted
+    Column(
+        modifier.selectable(on, role = Role.Tab, onClick = onClick), Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.background(if (on) Onde.container else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 20.dp, vertical = 4.dp)) {
+            Icon(root.icon, null, tint = color)
+        }
+        Text(root.label, color = color, fontSize = 12.sp, lineHeight = 16.8.sp)
     }
 }
 

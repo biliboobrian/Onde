@@ -7,6 +7,12 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.19',
+    changes: ['L\'app Android peut se relier à ton compte : favoris, playlists, écoutes et réglages deviennent communs avec le site',
+      'Sur Android, une icône à côté du mode voiture ouvre l\'application native, ou la télécharge si elle n\'est pas installée',
+      'Micro bloqué : les étapes indiquées passent par Chrome, qui détient l\'autorisation pour l\'app installée'],
+    admin: ['Historique : les titres que l\'app Android télécharge elle-même y sont notés, sans passer par le cache du serveur',
+      'Disque : la taille du cache audio du serveur se règle depuis l\'onglet, sans relancer le serveur'] },
   { version: '1.0.18',
     changes: ['Dictée : si le micro est bloqué, une fenêtre explique comment l\'autoriser et permet de réessayer aussitôt'] },
   { version: '1.0.17',

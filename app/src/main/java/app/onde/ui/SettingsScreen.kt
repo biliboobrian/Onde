@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f) else "$mb Mo"
+private fun size(mb: Long) = if (mb >= 1024) "%.1f Go".format(mb / 1024f).replace(",0 ", " ").replace(".0 ", " ").replace('.', ',') else "$mb Mo"
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -39,82 +39,79 @@ fun SettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val cache by app.cache.status.collectAsStateWithLifecycle()
     val blocked by remember { app.library.blocked() }.collectAsStateWithLifecycle(emptyList())
-    val limit by s.cacheLimitMb.flow.collectAsStateWithLifecycle()
-    val auto = (cache.bytes - cache.pinnedBytes) / (1024 * 1024)
+    val account by app.account.state.collectAsStateWithLifecycle()
+    var signing by remember { mutableStateOf(false) }
+    if (signing) AccountDialog { signing = false }
     val tv = LocalLayout.current.tv
+    val mb = 1024 * 1024
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item { ScreenTitle("Réglages", onBack) }
 
-        item { Section("Fournisseurs") }
-        item { Provider("YouTube", "Titres, clips, albums et playlists", s.youtube, s.soundcloud, s.audiomack, s.bandcamp, s.hearthis) }
-        item { Provider("SoundCloud", "Remix, sets et artistes indépendants", s.soundcloud, s.youtube, s.audiomack, s.bandcamp, s.hearthis) }
-        item { Provider("Audiomack", "Afrobeats, hip-hop et mixtapes", s.audiomack, s.youtube, s.soundcloud, s.bandcamp, s.hearthis) }
-        item { Provider("Bandcamp", "Albums d'artistes et de labels indépendants", s.bandcamp, s.youtube, s.soundcloud, s.audiomack, s.hearthis) }
-        item { Provider("hearthis.at", "Sets de DJ, remix et artistes indépendants", s.hearthis, s.youtube, s.soundcloud, s.audiomack, s.bandcamp) }
-
-        item { Section("Cache et trajets sans réseau") }
+        item { Label("Compte") }
         item {
-            Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
-                Text("${titles(cache.complete.size)} lisibles sans réseau", fontSize = 16.sp)
-                LinearProgressIndicator({ (auto.toFloat() / limit).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 10.dp))
-                Text(
-                    "Cache automatique : ${size(auto)} sur ${size(limit.toLong())}\nTitres gardés hors-ligne : ${size(cache.pinnedBytes / (1024 * 1024))}",
-                    Modifier.alpha(0.66f), style = MaterialTheme.typography.bodyMedium,
-                )
+            Setting(account?.name ?: "Aucun compte", if (account == null) "Connecte l'app à ton compte Onde pour retrouver ta bibliothèque partout" else account?.server, icon = OndeIcons.person) {
+                Btn(if (account == null) "Se connecter" else "Gérer", { signing = true }, style = BtnStyle.Text)
             }
         }
-        item { Choice("Taille du cache automatique", "Les titres les plus anciens sont remplacés", s.cacheLimitMb, listOf(512, 1024, 2048, 5120, 10240)) { size(it.toLong()) } }
-        item { Choice("Titres préchargés", "Téléchargés à l'avance pendant l'écoute", s.prefetchCount, listOf(0, 3, 5, 10, 20, 30)) { if (it == 0) "Aucun" else "$it" } }
-        item { Toggle("Précharger en données mobiles", "Indispensable en voiture ; environ 4 Mo par titre", s.prefetchOnMobile) }
-        item { Toggle("Continuer avec le cache", "Sans réseau, passe aux titres disponibles au lieu de s'arrêter", s.offlineFallback) }
-        item { Toggle("Garder les favoris hors-ligne", "Télécharge automatiquement tous tes favoris", s.keepLikedOffline) }
-        item { Toggle("Mix du jour", "2 h de musique d'après tes écoutes, téléchargées chaque nuit en Wi-Fi et en charge (environ 150 Mo, remplacés chaque jour)", s.dailyMix) }
-        item {
-            TextButton({ scope.launch { app.cache.clear(app.player.state.value.track?.id); app.messages.emit("Cache vidé, titres hors-ligne conservés") } },
-                Modifier.padding(horizontal = 12.dp)) { Text("Vider le cache automatique") }
-        }
 
-        item { Section("Lecture") }
-        item { Toggle("Enchaîner avec des titres similaires", "Quand la file d'attente se termine", s.autoplay) }
-        item { Toggle("Fondu entre les titres", "La fin d'un titre se mêle au début du suivant pendant 6 secondes", s.crossfade) }
-        item { Toggle("Volume homogène", "Tous les titres sonnent au même niveau ; monte un peu le son général", s.evenVolume) }
+        item { Label("Fournisseurs") }
+        item { Provider("YouTube Music", s.youtube, s.soundcloud, s.audiomack, s.bandcamp, s.hearthis) }
+        item { Provider("SoundCloud", s.soundcloud, s.youtube, s.audiomack, s.bandcamp, s.hearthis) }
+        item { Provider("Audiomack", s.audiomack, s.youtube, s.soundcloud, s.bandcamp, s.hearthis) }
+        item { Provider("Bandcamp", s.bandcamp, s.youtube, s.soundcloud, s.audiomack, s.hearthis) }
+        item { Provider("hearthis.at", s.hearthis, s.youtube, s.soundcloud, s.audiomack, s.bandcamp) }
+
+        item { Label("Lecture") }
+        item { Toggle("Lecture automatique", "Quand la file se termine, elle continue avec des titres similaires", s.autoplay) }
+        item { Toggle("Fondu enchaîné", "Les titres s'enchaînent sans silence", s.crossfade) }
+        item { Toggle("Volume homogène", "Ramène tous les titres au même niveau sonore", s.evenVolume) }
         item {
             val on by s.equalizer.flow.collectAsStateWithLifecycle()
-            val gains by s.eqGains.flow.collectAsStateWithLifecycle()
-            Labels("Égaliseur", if (!on) "Désactivé" else EqPreset.entries.find { it.gains == gains }?.label ?: "Personnalisé",
-                Modifier.fillMaxWidth().clickable { sheets.equalizer = true }.padding(horizontal = Gutter, vertical = 10.dp))
+            SheetItem(OndeIcons.eq, "Égaliseur", text = if (on) "Activé" else "Désactivé") { sheets.equalizer = true }
         }
+        item { Toggle("Mix du jour", "Une playlist renouvelée chaque nuit d'après tes écoutes", s.dailyMix) }
         item { Toggle("Haute qualité", "Environ 160 kbit/s au lieu de 70 ; s'applique aux nouveaux titres", s.highQuality) }
 
-        item { Section("Apparence") }
-        item { Choice("Thème", null, s.theme, ThemeMode.entries) { it.label } }
-        item { Toggle("Noir pur", "Pour les écrans AMOLED, en thème sombre", s.amoled) }
-        item { Toggle("Couleurs de la pochette", "Teinte toute l'app selon le titre en cours", s.coverColors) }
-
-        item { Section("Mises à jour") }
-        item { Updates() }
-        item { Toggle("Vérifier automatiquement", "À chaque ouverture de l'app, avec le résumé des nouveautés", s.autoUpdate) }
-
-        if (blocked.isNotEmpty()) {
-            item { Section("Titres et artistes écartés des radios") }
-            items(blocked, { it.key }) { b ->
-                Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(b.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton({ scope.launch { app.library.unblock(b.key) } }) { Text("Rétablir") }
-                }
+        item { Label("Hors-ligne et cache de cet appareil") }
+        item { Toggle("Garder les favoris hors-ligne", "Chaque favori se télécharge sur tes appareils", s.keepLikedOffline) }
+        item { Toggle("Sans réseau, passer aux titres disponibles", "La lecture saute ce qui n'est pas sur l'appareil au lieu de s'arrêter", s.offlineFallback) }
+        item { Toggle("Précharger en données mobiles", "Indispensable en voiture ; environ 4 Mo par titre", s.prefetchOnMobile) }
+        item { Choice("Taille du cache", "Quand il est plein, les titres écoutés il y a le plus longtemps partent en premier", s.cacheLimitMb, listOf(512, 1024, 2048, 5120, 10240)) { size(it.toLong()) } }
+        item { Choice("Titres préchargés", "Nombre de titres à venir téléchargés d'avance", s.prefetchCount, listOf(0, 3, 5, 10, 20, 30)) { "$it" } }
+        item {
+            Setting("${size(cache.bytes / mb)} sur cet appareil", "dont ${size(cache.pinnedBytes / mb)} gardés hors-ligne · ${titles(cache.complete.size)} lisibles sans réseau") {
+                Btn("Vider", { scope.launch { app.cache.clear(app.player.state.value.track?.id); app.messages.emit("Cache vidé : les titres hors-ligne sont restés") } }, style = BtnStyle.Text)
             }
         }
 
-        item { Section("Données") }
+        item { Label("Apparence") }
+        item { Choice("Thème", null, s.theme, ThemeMode.entries) { it.label } }
+        item { Toggle("Noir profond", "Fond entièrement noir avec le thème sombre", s.amoled) }
+        item { Toggle("Couleurs de la pochette", "L'interface prend la teinte du titre en cours", s.coverColors) }
+
+        item { Label("Titres et artistes écartés des radios") }
+        if (blocked.isEmpty()) item {
+            Text("Aucun. « Ne plus proposer », dans le menu d'un titre, l'ajoute ici.", Modifier.padding(horizontal = Gutter), color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
+        }
+        items(blocked, { it.key }) { b ->
+            Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(b.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Btn("Rétablir", { scope.launch { app.library.unblock(b.key) } }, style = BtnStyle.Text)
+            }
+        }
+
+        item { Label("Données") }
         // Une télévision n'a pas de sélecteur de fichiers.
         if (!tv) {
             item { BackupButtons() }
             item { AutoBackupRow() }
         }
-        item {
-            TextButton({ scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } },
-                Modifier.padding(horizontal = 12.dp)) { Text("Effacer l'historique") }
-        }
+        item { SheetItem(OndeIcons.link, "Importer une playlist (lien ou CSV)") { app.importRequest.value = "" } }
+        item { SheetItem(OndeIcons.trash, "Effacer l'historique d'écoute") { scope.launch { app.library.clearHistory(); s.searches.value = emptyList(); app.messages.emit("Historique effacé") } } }
+
+        item { Label("À propos") }
+        item { Updates() }
+        item { Toggle("Vérifier les mises à jour", "À chaque ouverture de l'app, avec le résumé des nouveautés", s.autoUpdate) }
     }
 }
 
@@ -138,11 +135,8 @@ private fun BackupButtons() {
             app.messages.emit(result.fold({ "Importé : ${it.playlists} playlists et ${it.liked} favoris" }, { "Ce fichier n'est pas une sauvegarde d'Onde valide" }))
         }
     }
-    Labels("Sauvegarde", "Playlists, favoris et titres écartés, dans un fichier", Modifier.padding(horizontal = Gutter, vertical = 8.dp))
-    Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton({ export.launch("onde-sauvegarde.json") }) { Text("Exporter") }
-        FilledTonalButton({ import.launch(arrayOf("*/*")) }) { Text("Importer") }
-    }
+    SheetItem(OndeIcons.download, "Exporter une sauvegarde", text = "Favoris, playlists et titres écartés, au même format que le site") { export.launch("onde-sauvegarde.json") }
+    SheetItem(OndeIcons.share, "Restaurer une sauvegarde", text = "Ajoute son contenu à ta bibliothèque") { import.launch(arrayOf("*/*")) }
 }
 
 @Composable
@@ -160,10 +154,7 @@ private fun AutoBackupRow() {
         else -> "Chaque semaine dans « ${Uri.decode(folder).substringAfterLast(':').ifEmpty { "stockage" }} »" +
             if (at > 0) ", dernière le ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))}" else ""
     }
-    Row(Modifier.fillMaxWidth().clickable { pick.launch(null) }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Labels("Sauvegarde automatique", status, Modifier.weight(1f).padding(end = 16.dp))
-        Switch(folder.isNotEmpty(), { on -> if (on) pick.launch(null) else app.autoBackup.disable() })
-    }
+    SwitchSetting("Sauvegarde automatique", status, folder.isNotEmpty()) { on -> if (on) pick.launch(null) else app.autoBackup.disable() }
 }
 
 @Composable
@@ -179,53 +170,32 @@ private fun Updates() {
         is UpdateState.Ready -> "Version ${u.release.version} prête à installer"
         is UpdateState.Failed -> u.message
     }
-    val open = {
+    SheetItem(OndeIcons.note, "Onde ${BuildConfig.VERSION_NAME}", text = status) {
         val u = state
         if (u is UpdateState.Available || u is UpdateState.Downloading || u is UpdateState.Ready || (u is UpdateState.Failed && u.release != null))
             updater.prompt.value = true
         else updater.check()
     }
-    Labels("Onde ${BuildConfig.VERSION_NAME}", status, Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = Gutter, vertical = 10.dp))
 }
 
 @Composable
-private fun Section(title: String) = Text(
-    title, Modifier.padding(start = Gutter, top = 24.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
-)
-
-@Composable
-private fun Labels(title: String, subtitle: String?, modifier: Modifier) = Column(modifier) {
-    Text(title, fontSize = 16.sp)
-    if (subtitle != null) Text(subtitle, Modifier.alpha(0.66f), style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-private fun Toggle(title: String, subtitle: String, pref: Pref<Boolean>) {
+private fun Toggle(title: String, subtitle: String?, pref: Pref<Boolean>) {
     val on by pref.flow.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth().clickable { pref.value = !on }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Labels(title, subtitle, Modifier.weight(1f).padding(end = 16.dp))
-        Switch(on, null)
-    }
+    SwitchSetting(title, subtitle, on) { pref.value = it }
 }
 
 /** Fournisseur de musique. Le dernier actif ne peut pas être désactivé. */
 @Composable
-private fun Provider(title: String, subtitle: String, pref: Pref<Boolean>, vararg others: Pref<Boolean>) {
+private fun Provider(title: String, pref: Pref<Boolean>, vararg others: Pref<Boolean>) {
     val app = LocalApp.current
     val on by pref.flow.collectAsStateWithLifecycle()
-    val toggle: () -> Unit = {
+    SwitchSetting(title, null, on) {
         if (on && others.none { it.value }) app.messages.tryEmit("Il faut garder au moins un fournisseur") else pref.value = !on
-    }
-    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Labels(title, subtitle, Modifier.weight(1f).padding(end = 16.dp))
-        Switch(on, null)
     }
 }
 
 @Composable
 private fun <T> Choice(title: String, subtitle: String?, pref: Pref<T>, options: List<T>, label: (T) -> String) {
     val value by pref.flow.collectAsStateWithLifecycle()
-    Labels(title, subtitle, Modifier.padding(horizontal = Gutter, vertical = 8.dp))
-    PillTabs(options, value, label) { pref.value = it }
-    Spacer(Modifier.height(8.dp))
+    Setting(title, subtitle) { Picker(options, value, label, description = title) { pref.value = it } }
 }

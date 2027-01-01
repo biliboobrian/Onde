@@ -22,7 +22,7 @@ data class Layout(
     val width: Dp = 360.dp,
 ) {
     companion object {
-        val Rail = 80.dp
+        val Rail = 88.dp
         val Panel = 400.dp
 
         fun of(width: Dp, height: Dp, tv: Boolean, playing: Boolean): Layout {

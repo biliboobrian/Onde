@@ -16,6 +16,9 @@
   })
   const mix = $derived(app.playlists.find(p => p.id === app.mixId))
   const playlists = $derived(app.playlists.filter(p => p.id !== app.mixId))
+  // Sur Android, un lien qui lance l'app native si elle est installée ; sinon le navigateur suit l'adresse de repli, qui télécharge son APK.
+  const android = /android/i.test(navigator.userAgent)
+  const nativeApp = `intent://ouvrir#Intent;scheme=onde;package=app.onde;S.browser_fallback_url=${encodeURIComponent(`${location.origin}/api/android`)};end`
   const hello = (() => { const h = new Date().getHours(); return h < 5 || h >= 18 ? 'Bonsoir' : 'Bonjour' })()
 </script>
 
@@ -23,6 +26,7 @@
   <div class="title-bar">
     <h1>{hello}{app.user ? `, ${app.user.name}` : ''}</h1>
     {#if install.available}<button class="icon-btn" aria-label="Installer l'application" title="Installer l'application" onclick={installApp}><Icon name="install" /></button>{/if}
+    {#if android}<a class="icon-btn" style="color: inherit" href={nativeApp} aria-label="Application Android" title="Ouvrir l'application Android, ou la télécharger"><Icon name="android" /></a>{/if}
     <button class="icon-btn" aria-label="Mode voiture" onclick={() => { ui.car = true }}><Icon name="car" /></button>
     <button class="icon-btn" aria-label="Réglages" onclick={() => go('reglages')}><Icon name="settings" /></button>
   </div>

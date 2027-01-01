@@ -33,6 +33,9 @@ class Db(file: File) {
             if ("admin" !in columns) s.execute("ALTER TABLE invites ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
             if ("token" !in columns) s.execute("ALTER TABLE invites ADD COLUMN token TEXT")
             val userColumns = s.executeQuery("PRAGMA table_info(users)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }
+            val playlistColumns = s.executeQuery("PRAGMA table_info(playlists)").use { r -> generateSequence { if (r.next()) r.getString("name") else null }.toList() }
+            // Appareil et numéro local de la playlist, quand c'est l'app Android qui l'a créée.
+            if ("origin" !in playlistColumns) s.execute("ALTER TABLE playlists ADD COLUMN origin TEXT")
             if ("seen" !in userColumns) s.execute("ALTER TABLE users ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
         }
     }
