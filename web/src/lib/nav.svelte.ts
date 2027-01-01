@@ -10,7 +10,7 @@ export type Sheet =
   | { kind: 'name'; title: string; value: string; action: string; done: (value: string) => void }
   | { kind: 'confirm'; title: string; text: string; action: string; done: () => void }
   | { kind: 'news'; since?: string }
-  | { kind: 'exit' } |{ kind: 'import' } | { kind: 'trip' } | { kind: 'sleep' } | { kind: 'eq' } | { kind: 'queue' }
+  | { kind: 'exit' } | { kind: 'mic' } | { kind: 'import' } | { kind: 'trip' } | { kind: 'sleep' } | { kind: 'eq' } | { kind: 'queue' }
 
 function parse() {
   const parts = location.hash.replace(/^#\/?/, '').split('/')

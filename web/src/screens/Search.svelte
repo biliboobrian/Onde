@@ -3,7 +3,7 @@
   import { openArtist, openRemote, playFrom, search as s } from '../lib/nav.svelte'
   import { player, radioForQuery } from '../lib/player.svelte'
   import { addSearch, app, attempt, saveSetting, toast } from '../lib/store.svelte'
-  import { listen, voiceAvailable } from '../lib/voice'
+  import { dictate, voiceAvailable } from '../lib/voice'
   import Cover from '../ui/Cover.svelte'
   import Icon from '../ui/Icon.svelte'
   import Media from '../ui/Media.svelte'
@@ -63,7 +63,7 @@
 
   async function voice() {
     listening = true
-    const heard = await attempt(listen)
+    const heard = await dictate()
     listening = false
     if (heard) { toast(`« ${heard} »`); submit(heard) }
   }

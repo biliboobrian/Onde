@@ -5,7 +5,7 @@
   import { playPlaylist, ui } from '../lib/nav.svelte'
   import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, seek, toggle } from '../lib/player.svelte'
   import { app, attempt, toast, toggleLike } from '../lib/store.svelte'
-  import { listen, voiceAvailable } from '../lib/voice'
+  import { dictate, voiceAvailable } from '../lib/voice'
   import Cover from '../ui/Cover.svelte'
   import Icon from '../ui/Icon.svelte'
 
@@ -49,7 +49,7 @@
   async function start(action: () => unknown) { await action(); if (currentTrack()) open('playing') }
   async function voice() {
     listening = true
-    const heard = await attempt(listen)
+    const heard = await dictate()
     listening = false
     if (heard) { toast(`« ${heard} »`); start(() => radioForQuery(heard)) }
   }

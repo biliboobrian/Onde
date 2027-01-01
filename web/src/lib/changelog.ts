@@ -7,6 +7,8 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.18',
+    changes: ['Dictée : si le micro est bloqué, une fenêtre explique comment l\'autoriser et permet de réessayer aussitôt'] },
   { version: '1.0.17',
     changes: ['Le bouton retour referme la file d\'attente, un menu ou une fenêtre ouverte, au lieu de changer d\'écran'],
     admin: [

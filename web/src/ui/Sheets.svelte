@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { micHelp, retryMicrophone } from '../lib/voice'
   import { del, post, q, sourceName, type Track } from '../lib/api'
   import { changesSince } from '../lib/changelog'
   import { go, openArtist, quit, share, ui, type Sheet as SheetState } from '../lib/nav.svelte'
@@ -188,6 +189,17 @@
     <div class="row pad" style="justify-content: flex-end; padding-top: 16px">
       <button class="btn text" data-quit onclick={quit}>Quitter</button>
       <button class="btn" onclick={close}>Rester</button>
+    </div>
+  </Sheet>
+{:else if s?.kind === 'mic'}
+  <Sheet title="Autoriser le micro">
+    <p class="pad muted">Le micro est bloqué pour Onde, et le navigateur ne repose pas la question tout seul. Pour l'autoriser :</p>
+    <ol class="pad small" style="margin: 0; padding-left: 36px">
+      {#each micHelp() as step}<li style="padding-block: 2px">{step}</li>{/each}
+    </ol>
+    <div class="row pad" style="justify-content: flex-end; padding-top: 16px">
+      <button class="btn text" onclick={close}>Plus tard</button>
+      <button class="btn" onclick={retryMicrophone}>Réessayer</button>
     </div>
   </Sheet>
 {:else if s?.kind === 'import'}

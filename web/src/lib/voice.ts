@@ -1,14 +1,33 @@
+import { standalone } from './install.svelte'
+import { ui } from './nav.svelte'
+import { toast } from './store.svelte'
+
 const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
 /** La dictée dépend du navigateur : Chrome, Edge et Safari la proposent, pas Firefox. */
 export const voiceAvailable = !!SR
 
-const REFUSED = 'Le micro est bloqué pour ce site : autorisez-le dans les réglages du navigateur'
+/** Le micro est refusé pour ce site : le navigateur ne reposera plus la question, il faut passer par ses réglages. */
+export class MicBlocked extends Error {
+  constructor() { super('Le micro est bloqué pour Onde') }
+}
+
+const permission = () => navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null) ?? Promise.resolve(null)
+
+/** Le chemin vers le réglage du micro, qui dépend de l'appareil et de la façon dont Onde est ouverte. */
+export function micHelp(): string[] {
+  const agent = navigator.userAgent
+  if (/android/i.test(agent)) return standalone
+    ? ['Appuie longuement sur l\'icône d\'Onde, puis sur « Paramètres du site ».', 'Dans « Micro », choisis « Autoriser ».', 'Reviens ici et appuie sur « Réessayer ».']
+    : ['Touche l\'icône à gauche de l\'adresse, puis « Autorisations ».', 'Active « Micro ».', 'Reviens ici et appuie sur « Réessayer ».']
+  if (/iphone|ipad/i.test(agent)) return ['Ouvre Réglages › Apps › Safari › Micro.', 'Choisis « Autoriser » ou « Demander ».', 'Reviens ici et appuie sur « Réessayer ».']
+  return ['Clique sur l\'icône à gauche de l\'adresse.', 'Passe « Micro » sur « Autoriser ».', 'Appuie sur « Réessayer ».']
+}
 
 /** Vérifie le droit d'utiliser le micro et fait apparaître la demande du navigateur s'il n'a pas encore été accordé. */
 async function allowMicrophone() {
-  const state = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(p => p.state, () => null) ?? null
+  const state = (await permission())?.state ?? null
   if (state === 'granted') return
-  if (state === 'denied') throw new Error(REFUSED)
+  if (state === 'denied') throw new MicBlocked()
   // Pas encore décidé, ou navigateur qui ne sait pas le dire : ouvrir le micro déclenche la demande.
   if (!navigator.mediaDevices?.getUserMedia) return
   try {
@@ -16,7 +35,7 @@ async function allowMicrophone() {
     stream.getTracks().forEach(t => t.stop())
   } catch (e) {
     const name = (e as DOMException)?.name
-    if (name === 'NotAllowedError' || name === 'SecurityError') throw new Error(REFUSED)
+    if (name === 'NotAllowedError' || name === 'SecurityError') throw new MicBlocked()
     if (name === 'NotFoundError') throw new Error('Aucun micro détecté')
     // Autre échec (micro occupé…) : on laisse la dictée essayer et donner sa propre erreur.
   }
@@ -30,8 +49,35 @@ export async function listen(): Promise<string> {
     r.lang = 'fr-FR'
     r.maxAlternatives = 1
     r.onresult = (e: any) => { done = true; resolve(e.results[0][0].transcript) }
-    r.onerror = (e: any) => { done = true; reject(new Error(e.error === 'not-allowed' ? REFUSED : 'Je n\'ai rien entendu')) }
+    r.onerror = (e: any) => { done = true; reject(e.error === 'not-allowed' ? new MicBlocked() : new Error('Je n\'ai rien entendu')) }
     r.onend = () => { if (!done) reject(new Error('Je n\'ai rien entendu')) }
     r.start()
   })
+}
+
+let watched = false
+/** Le panneau d'aide se referme de lui-même dès que le micro est autorisé dans les réglages. */
+async function watchPermission() {
+  if (watched) return
+  const status = await permission()
+  if (!status) return
+  watched = true
+  status.addEventListener('change', () => {
+    if (status.state === 'granted' && ui.sheet?.kind === 'mic') { ui.sheet = null; toast('Micro autorisé : tu peux dicter') }
+  })
+}
+
+/** Dictée prête à l'emploi : un micro bloqué ouvre le panneau qui explique comment l'autoriser. */
+export async function dictate(): Promise<string | undefined> {
+  try { return await listen() } catch (e) {
+    if (e instanceof MicBlocked) { ui.sheet = { kind: 'mic' }; watchPermission() }
+    else toast(e instanceof Error ? e.message : String(e))
+    return undefined
+  }
+}
+
+/** Bouton « Réessayer » du panneau : redemande le micro, ce qui fait réapparaître la question si le réglage le permet. */
+export async function retryMicrophone() {
+  try { await allowMicrophone(); ui.sheet = null; toast('Micro autorisé : tu peux dicter') }
+  catch (e) { toast(e instanceof MicBlocked ? 'Le micro est toujours bloqué' : e instanceof Error ? e.message : String(e)) }
 }
