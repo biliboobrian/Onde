@@ -78,7 +78,8 @@ class Sync(private val app: Onde, private val user: User) {
                 mine(it)
                 db.update("UPDATE user_tracks SET liked_at = ? WHERE user = ? AND track = ?", if (op.getBoolean("liked")) op.getLong("at") else 0, user.id, it.id)
             }
-            "offline" -> track?.let { db.setOffline(user.id, it, op.getBoolean("offline")) }
+            // « Hors-ligne » est propre à chaque appareil : ce qu'une ancienne app envoie encore ne change rien au site.
+            "offline" -> {}
             "played" -> track?.let {
                 mine(it)
                 db.update("UPDATE user_tracks SET played_at = MAX(played_at, ?), plays = plays + 1 WHERE user = ? AND track = ?", op.getLong("at"), user.id, it.id)
@@ -90,14 +91,14 @@ class Sync(private val app: Onde, private val user: User) {
             // L'app télécharge ses titres elle-même : le serveur n'en garde que la trace, pour l'administrateur.
             "downloaded" -> track?.let { db.event("download", user.name, "${it.title} · ${it.artist} (${sourceName(it.id)}, ${megabytes(op.optLong("size"))}) — par l'app Android") }
             "pl.create" -> if (playlist(device, op) == null) {
-                val id = db.createPlaylist(user.id, op.getString("name").trim().take(200).ifEmpty { "Playlist" }, offline = op.optBoolean("offline"))
+                val id = db.createPlaylist(user.id, op.getString("name").trim().take(200).ifEmpty { "Playlist" })
                 db.update("UPDATE playlists SET origin = ? WHERE id = ?", "$device:${op.getLong("local")}", id)
             }
             else -> {
                 val id = playlist(device, op) ?: return
                 when (op.getString("t")) {
                     "pl.rename" -> op.getString("name").trim().take(200).takeIf { it.isNotEmpty() }?.let { db.rename(id, it) }
-                    "pl.offline" -> db.setPlaylistOffline(id, op.getBoolean("offline"))
+                    "pl.offline" -> {}
                     "pl.delete" -> if (id != mixId()) db.deletePlaylist(id)
                     "pl.add" -> db.addToPlaylist(id, op.optJSONArray("tracks").objects().mapNotNull { it.track() })
                     "pl.remove" -> db.removeFromPlaylist(id, op.getString("id"))
@@ -128,12 +129,12 @@ class Sync(private val app: Onde, private val user: User) {
             val track = t.track() ?: continue
             known[track.id] = track
             val liked = t.optLong("likedAt"); val played = t.optLong("playedAt"); val plays = t.optInt("plays").coerceIn(0, 1_000_000)
-            if (liked == 0L && played == 0L && plays == 0 && !t.optBoolean("offline")) { db.remember(listOf(track)); continue }
+            if (liked == 0L && played == 0L && plays == 0) { db.remember(listOf(track)); continue }
             mine(track)
             db.update(
-                """UPDATE user_tracks SET liked_at = CASE WHEN liked_at > 0 THEN liked_at ELSE ? END, offline = MAX(offline, ?),
+                """UPDATE user_tracks SET liked_at = CASE WHEN liked_at > 0 THEN liked_at ELSE ? END,
                    played_at = MAX(played_at, ?), plays = ${if (first) "plays + ?" else "MAX(plays, ?)"} WHERE user = ? AND track = ?""",
-                liked, t.optBoolean("offline"), played, plays, user.id, track.id,
+                liked, played, plays, user.id, track.id,
             )
         }
         val existing = db.playlists(user.id).associate { it.name to it.id }.toMutableMap()
@@ -142,7 +143,6 @@ class Sync(private val app: Onde, private val user: User) {
             if (name.isEmpty()) continue
             val id = existing.getOrPut(name) { db.createPlaylist(user.id, name) }
             db.addToPlaylist(id, p.optJSONArray("tracks").strings().mapNotNull(known::get))
-            if (p.optBoolean("offline")) db.setPlaylistOffline(id, true)
         }
         body.optJSONArray("blocked").objects().forEach { db.block(user.id, it.getString("key").take(600), it.getString("label").take(600)) }
         body.optJSONObject("settings")?.let { mergeSettings(it, overwrite = false) }

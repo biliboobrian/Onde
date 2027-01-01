@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -18,6 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.MediaSession
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -29,6 +31,7 @@ import app.onde.OndeApp
 import app.onde.data.FormatGoneException
 import app.onde.data.RateLimitedException
 import app.onde.data.Settings
+import app.onde.data.isStation
 import app.onde.data.key
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -88,7 +91,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this, renderers(equalizer))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(app.cache.dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(playbackSources(app)))
             // Tampon de 15 min : le titre en cours est chargé en entier dès que possible.
             .setLoadControl(
                 DefaultLoadControl.Builder().setBufferDurationsMs(BUFFER_MS, BUFFER_MS, 1_000, 2_000)
@@ -138,7 +141,10 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             historyJob?.cancel()
             app.cache.playing = item?.mediaId
+            app.liveTitle.value = null
             if (item == null) return
+            // Une station en direct n'est pas un titre : ni historique, ni cache, ni volume mesuré, ni suite à préparer.
+            if (item.isStation) { volumeJob?.cancel(); prefetchJob?.cancel(); level = 1f; return }
             adjustVolume()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !app.network.online &&
                 item.mediaId !in app.cache.status.value.complete && playFromCache()
@@ -175,6 +181,12 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) { endCrossfade(); recover(error) }
+
+        /** Titre que la station annonce dans son flux. */
+        override fun onMetadata(metadata: Metadata) {
+            if (player.currentMediaItem?.isStation != true) return
+            for (i in 0 until metadata.length()) (metadata[i] as? IcyInfo)?.title?.trim()?.takeIf { it.isNotEmpty() }?.let { app.liveTitle.value = it }
+        }
     }
 
     private fun renderers(processor: EqualizerProcessor) = object : DefaultRenderersFactory(this) {
@@ -193,6 +205,7 @@ class PlaybackService : MediaLibraryService() {
         if (player.currentMediaItem?.uid == faded) return false
         // Sans réseau, le titre suivant doit déjà être là : sinon l'enchaînement habituel choisit un titre en cache.
         val next = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
+        if (isStation(next)) return false
         return app.network.online || next in app.cache.status.value.complete
     }
 
@@ -300,6 +313,11 @@ class PlaybackService : MediaLibraryService() {
         when {
             causes.any { it is FormatGoneException } && failures++ < 3 -> { app.cache.remove(item.mediaId); player.prepare() }
             app.network.online && causes.any { it is RateLimitedException } && playFromCache() -> {}
+            // Un flux en direct se coupe parfois : on s'y reconnecte avant de renoncer.
+            item.isStation && app.network.online -> {
+                if (failures++ < 3) { player.seekToDefaultPosition(); player.prepare() }
+                else app.messages.tryEmit("« ${item.mediaMetadata.title} » ne répond pas")
+            }
             !app.network.online -> if (!playFromCache()) {
                 waitingForNetwork = true
                 app.messages.tryEmit("Pas de réseau : la lecture reprendra toute seule")
@@ -349,6 +367,7 @@ class PlaybackService : MediaLibraryService() {
         if (player.repeatMode != Player.REPEAT_MODE_OFF) return
         if (player.mediaItemCount - player.currentMediaItemIndex > 4) return
         val last = player.getMediaItemAt(player.mediaItemCount - 1)
+        if (last.isStation) return
         val seed = last.mediaId
         if (seed == exhaustedSeed) return
         extendJob = scope.launch {
@@ -374,7 +393,7 @@ class PlaybackService : MediaLibraryService() {
         if (!player.playWhenReady) return
         val count = app.settings.prefetchCount.value
         val upcoming = (player.currentMediaItemIndex + 1 until player.mediaItemCount)
-            .take(maxOf(count, 1)).map { player.getMediaItemAt(it) }
+            .take(maxOf(count, 1)).map { player.getMediaItemAt(it) }.filterNot { it.isStation }
         prefetchJob = scope.launch {
             delay(4_000) // priorité au titre en cours
             for (item in upcoming) {
@@ -440,9 +459,13 @@ class PlaybackService : MediaLibraryService() {
         if (player.mediaItemCount == 0) return
         // On ne garde que 50 titres déjà passés.
         val from = maxOf(0, player.currentMediaItemIndex - 50)
-        val items = (from until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        // Les stations en direct ne sont pas gardées : seule, l'une d'elles laisse en place la file de musique d'avant.
+        val items = (from until player.mediaItemCount).map { player.getMediaItemAt(it) }.filterNot { it.isStation }
+        if (items.isEmpty()) return
+        val current = player.currentMediaItem
+        val live = current?.isStation == true
         val saved = Settings.SavedQueue(
-            items.map { it.mediaId }, player.currentMediaItemIndex - from, player.currentPosition, app.radio.value
+            items.map { it.mediaId }, maxOf(0, items.indexOfFirst { it.uid == current?.uid }), if (live) 0 else player.currentPosition, app.radio.value
         )
         app.settings.queue = saved
         app.scope.launch { app.library.remember(items.map { it.toTrack() }) }
@@ -462,7 +485,7 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>
         ): ListenableFuture<List<MediaItem>> {
             if (items.none { '|' in it.mediaId })
-                return Futures.immediateFuture(items.map { it.buildUpon().setUri(trackUri(it.mediaId)).build() })
+                return Futures.immediateFuture(items.map { it.playable() })
             // Titres ajoutés à la file depuis l'écran de la voiture.
             return future { app.library.tracks(items.map { it.mediaId.substringAfter('|') }).map { it.toMediaItem() } }
         }
@@ -481,6 +504,7 @@ class PlaybackService : MediaLibraryService() {
                 val found = (if (query != null) car.voice(query) else car.select(item.mediaId))
                     ?: throw NoSuchElementException("Aucun titre trouvé")
                 app.radio.value = found.radio
+                found.station?.let { return@future MediaSession.MediaItemsWithStartPosition(listOf(it.toMediaItem()), 0, C.TIME_UNSET) }
                 MediaSession.MediaItemsWithStartPosition(
                     found.tracks.map { it.toMediaItem(fromRadio = found.radio != null) }, found.index, C.TIME_UNSET
                 )

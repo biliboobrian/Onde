@@ -141,8 +141,8 @@ abstract class LibraryDao {
     @Transaction
     open suspend fun setOffline(track: Track, offline: Boolean) {
         remember(listOf(track))
+        // Propre à cet appareil : le compte n'en sait rien.
         updateOffline(track.id, offline)
-        record("offline") { put("track", track.json()).put("offline", offline) }
     }
 
     /** Titres à garder en permanence : épinglés, dans une playlist hors-ligne, ou favoris si l'option est active. */
@@ -215,7 +215,8 @@ abstract class LibraryDao {
     open suspend fun rename(id: Long, name: String) { updateName(id, name); record("pl.rename") { playlist(id); put("name", name) } }
 
     @Transaction
-    open suspend fun setPlaylistOffline(id: Long, offline: Boolean) { updatePlaylistOffline(id, offline); record("pl.offline") { playlist(id); put("offline", offline) } }
+    /** Propre à cet appareil, comme [setOffline]. */
+    open suspend fun setPlaylistOffline(id: Long, offline: Boolean) = updatePlaylistOffline(id, offline)
 
     @Transaction
     open suspend fun deletePlaylist(id: Long) {
@@ -366,11 +367,12 @@ abstract class LibraryDao {
         val seen = HashSet<String>()
         for (t in remote) {
             val id = t.getString("id"); seen += id
-            val likedAt = t.getLong("likedAt"); val offline = t.getBoolean("offline"); val playedAt = t.getLong("playedAt"); val plays = t.getInt("plays")
+            val likedAt = t.getLong("likedAt"); val playedAt = t.getLong("playedAt"); val plays = t.getInt("plays")
             val now = local[id]
-            if (now == null || now.likedAt != likedAt || now.offline != offline || now.playedAt != playedAt || now.plays != plays) setState(id, likedAt, offline, playedAt, plays)
+            // « Hors-ligne » ne vient pas du compte : chaque appareil garde le sien.
+            if (now == null || now.likedAt != likedAt || now.playedAt != playedAt || now.plays != plays) setState(id, likedAt, now?.offline == true, playedAt, plays)
         }
-        local.values.filter { it.id !in seen && (it.likedAt != 0L || it.offline || it.playedAt != 0L || it.plays != 0) }.forEach { setState(it.id, 0, false, 0, 0) }
+        local.values.filter { it.id !in seen && (it.likedAt != 0L || it.playedAt != 0L || it.plays != 0) }.forEach { setState(it.id, 0, it.offline, 0, 0) }
 
         val mine = allPlaylists().toMutableList()
         val kept = HashSet<Long>()
@@ -381,7 +383,8 @@ abstract class LibraryDao {
             val match = mine.find { it.remoteId == remoteId }
                 ?: mine.find { it.remoteId == null && it.id !in kept && origin == "$device:${it.id}" }
                 ?: mine.takeIf { byName }?.find { it.remoteId == null && it.id !in kept && it.name == name }
-            val wanted = Playlist(match?.id ?: 0, name, p.getBoolean("offline"), p.getLong("created"), remoteId)
+            // Une playlist venue du compte n'est pas gardée hors-ligne d'office, sauf le mix du jour, fait pour être prêt sans réseau.
+            val wanted = Playlist(match?.id ?: 0, name, match?.offline ?: (remoteId == state.optLong("mixId", -1)), p.getLong("created"), remoteId)
             val id = if (match == null) insert(wanted) else match.id.also { if (match != wanted) update(wanted) }
             kept += id
             if (remoteId == state.optLong("mixId", -1)) mix = id

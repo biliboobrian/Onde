@@ -161,7 +161,8 @@ private fun App() {
                             Box(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
                                 NavHost(nav, Root.Home.route, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
                                     val openPlaylist = { id: Long -> nav.navigate("playlist/$id") }
-                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, { car = true }, openPlaylist, { nav.navigateRoot(Root.Search) }) { nav.navigateRoot(Root.Library) } }
+                                    composable(Root.Home.route) { HomeScreen({ nav.navigate("settings") }, { car = true }, openPlaylist, { nav.navigateRoot(Root.Search) }, { nav.navigate("stations") }) { nav.navigateRoot(Root.Library) } }
+                                    composable("stations") { StationsScreen { nav.popBackStack() } }
                                     composable(Root.Search.route) { SearchScreen({ nav.navigate("remote/${Uri.encode(it)}") }) }
                                     composable(Root.Library.route) { LibraryScreen(openPlaylist) }
                                     composable("artist/{name}") { entry ->

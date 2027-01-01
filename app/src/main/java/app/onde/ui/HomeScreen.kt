@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> Unit, onSearch: () -> Unit, onLibrary: () -> Unit) {
+fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> Unit, onSearch: () -> Unit, onStations: () -> Unit, onLibrary: () -> Unit) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val history by remember { app.library.history(30) }.collectAsStateWithLifecycle(null)
@@ -37,6 +37,7 @@ fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> 
     val playlists by remember { app.library.playlists() }.collectAsStateWithLifecycle(emptyList())
     val network by app.network.flow.collectAsStateWithLifecycle()
     val radioLoading by app.player.radioLoading.collectAsStateWithLifecycle()
+    val stations by app.settings.stations.flow.collectAsStateWithLifecycle()
 
     val mixId by app.settings.mixId.flow.collectAsStateWithLifecycle()
     val mix = playlists.find { it.id == mixId && it.count > 0 }
@@ -106,6 +107,18 @@ fun HomeScreen(onSettings: () -> Unit, onCar: () -> Unit, onPlaylist: (Long) -> 
             Shelf(shown) { t -> MediaCard(t.title, t.artist, t.cover, { app.player.play(shown, shown.indexOf(t)) }, onMenu = { sheets.open(t) }) }
         }
         if (network.online) {
+            if (stations.isEmpty()) item {
+                Card(Modifier.padding(top = 12.dp), onClick = onStations) {
+                    Icon(OndeIcons.live, null, Modifier.size(32.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Radios en direct", fontWeight = FontWeight.Bold)
+                        Text("Les stations du monde entier, en continu", color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
+                    }
+                }
+            } else item {
+                ShelfHeader("Radios en direct", action = "Chercher", onMore = onStations)
+                Shelf(stations) { s -> MediaCard(s.name, s.detail, s.logo, { app.player.play(s) }, onMenu = { toggleStation(app, s) }, icon = OndeIcons.live) }
+            }
             item {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = Gutter, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Radios", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)

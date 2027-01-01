@@ -73,7 +73,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Toggle("Haute qualité", "Environ 160 kbit/s au lieu de 70 ; s'applique aux nouveaux titres", s.highQuality) }
 
         item { Label("Hors-ligne et cache de cet appareil") }
-        item { Toggle("Garder les favoris hors-ligne", "Chaque favori se télécharge sur tes appareils", s.keepLikedOffline) }
+        item { Toggle("Garder les favoris hors-ligne", "Chaque favori se télécharge sur cet appareil", s.keepLikedOffline) }
         item { Toggle("Sans réseau, passer aux titres disponibles", "La lecture saute ce qui n'est pas sur l'appareil au lieu de s'arrêter", s.offlineFallback) }
         item { Toggle("Précharger en données mobiles", "Indispensable en voiture ; environ 4 Mo par titre", s.prefetchOnMobile) }
         item { Choice("Taille du cache", "Quand il est plein, les titres écoutés il y a le plus longtemps partent en premier", s.cacheLimitMb, listOf(512, 1024, 2048, 5120, 10240)) { size(it.toLong()) } }

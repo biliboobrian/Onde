@@ -135,7 +135,8 @@ fun CarScreen(onExit: () -> Unit) {
                             }
                             PagedList(entries, wide, radioLoading)
                         }
-                        CarPage.Radios -> PagedList(moods.map { m -> CarEntry(m.name, "Radio") { waiting = true; app.player.startRadio(m.name, m.seeds) } }, wide, radioLoading)
+                        // Les stations en direct enregistrées passent devant les radios par style.
+                        CarPage.Radios -> PagedList(app.settings.stations.value.map { s -> CarEntry(s.name, "En direct") { app.player.play(s); page = CarPage.Playing } } + moods.map { m -> CarEntry(m.name, "Radio") { waiting = true; app.player.startRadio(m.name, m.seeds) } }, wide, radioLoading)
                     }
                 }
             }
@@ -210,7 +211,10 @@ private fun Tile(label: String, icon: ImageVector, modifier: Modifier, accent: B
 private fun Playing(state: PlayerState, wide: Boolean) {
     val app = LocalApp.current
     val track = state.track ?: return
-    val liked = track.id in LocalLiked.current
+    val station = state.station
+    val stations by app.settings.stations.flow.collectAsStateWithLifecycle()
+    val liveTitle by app.liveTitle.collectAsStateWithLifecycle()
+    val liked = if (station != null) stations.any { it.id == station.id } else track.id in LocalLiked.current
     val position by produceState(app.player.position, track.id, state.playing) {
         while (true) { value = app.player.position; delay(if (state.playing) 500 else 1000) }
     }
@@ -221,9 +225,10 @@ private fun Playing(state: PlayerState, wide: Boolean) {
         Column(m, verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Column {
                 Text(track.title, fontSize = 30.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, color = Onde.muted, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (station != null) liveTitle ?: "En direct" else track.artist, color = Onde.muted, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Column {
+            // Un direct ne se parcourt pas.
+            if (station == null) Column {
                 val at = seeking ?: position.toFloat().coerceIn(0f, duration.toFloat())
                 Range(at, { seeking = it }, Modifier.fillMaxWidth(), 0f..duration.toFloat(), step = 1000f, trackHeight = 20.dp, thumb = 40.dp, height = 56.dp,
                     onDone = { seeking?.let { app.player.seek(it.toLong()) }; seeking = null })
@@ -245,7 +250,7 @@ private fun Playing(state: PlayerState, wide: Boolean) {
                 }
                 BigBtn(OndeIcons.next, "Titre suivant", small, icon = 52.dp, onClick = app.player::next)
                 BigBtn(if (liked) OndeIcons.heartFilled else OndeIcons.heart, if (liked) "Retirer des favoris" else "Ajouter aux favoris", small, icon = 40.dp,
-                    tint = if (liked) Onde.primary else Onde.text) { app.scope.launch { app.library.setLiked(track, !liked) } }
+                    tint = if (liked) Onde.primary else Onde.text) { if (station != null) toggleStation(app, station) else app.scope.launch { app.library.setLiked(track, !liked) } }
             }
         }
     }

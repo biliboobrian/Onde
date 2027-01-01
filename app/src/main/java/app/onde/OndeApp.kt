@@ -15,6 +15,7 @@ import app.onde.data.MIGRATION_1_2
 import app.onde.data.MIGRATION_2_3
 import app.onde.data.MIGRATION_3_4
 import app.onde.data.Radios
+import app.onde.data.Stations
 import app.onde.data.Settings
 import app.onde.data.SoundCloud
 import app.onde.data.Updater
@@ -65,6 +66,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val imports by lazy { Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis) }
     val catalog by lazy { Catalog(youtube, soundcloud, audiomack, bandcamp, hearthis, settings.providers) }
     val radios by lazy { Radios(catalog) { library.blockedKeys() } }
+    val stations by lazy { Stations(http) }
     val loudness by lazy { Loudness(cache) }
     val trips by lazy { Trips(this) }
     val cache by lazy { AudioCache(this) }
@@ -75,6 +77,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
 
     /** Nom de la radio en cours, ou null si la file est une simple liste. */
     val radio = MutableStateFlow<String?>(null)
+    /** Titre que la station en direct annonce diffuser, quand elle le dit. */
+    val liveTitle = MutableStateFlow<String?>(null)
     /** Minuteur de sommeil, appliqué par le service de lecture. */
     val sleep = MutableStateFlow<Sleep?>(null)
     /** Texte de départ de la fenêtre d'import, ou null si elle est fermée. */

@@ -54,7 +54,8 @@ class Settings(context: Context) {
     val prefetchCount = int("prefetchCount", 10)
     val prefetchOnMobile = bool("prefetchOnMobile", true)
     val offlineFallback = shared("offlineFallback", true)
-    val keepLikedOffline = shared("keepLikedOffline", false)
+    /** Propre à l'appareil, comme tout ce qui décide des téléchargements. */
+    val keepLikedOffline = bool("keepLikedOffline", false)
     val autoplay = shared("autoplay", true)
     val evenVolume = shared("evenVolume", true)
     val crossfade = shared("crossfade", true)
@@ -99,7 +100,23 @@ class Settings(context: Context) {
         prefs.getString("searches", "")!!.split("\n").filter { it.isNotBlank() })
         .share("searches", { JSONArray(it) }) { json -> json.getJSONArray("searches").let { a -> List(a.length()) { i -> a.getString(i) } } }
 
+    /** Radios en direct enregistrées. Elles suivent le compte avec les réglages, dont le serveur limite la taille. */
+    val stations = Pref<List<Station>>(prefs, { putString("stations", JSONArray(it.map(Station::json)).toString()) },
+        runCatching { Station.list(JSONArray(prefs.getString("stations", "[]"))) }.getOrDefault(emptyList()))
+        .share("stations", { JSONArray(it.map(Station::json)) }) { json -> Station.list(json.getJSONArray("stations")).take(MAX_STATIONS) }
+
+    /** Enregistre ou retire [station]. Faux si la liste est pleine. */
+    fun toggleStation(station: Station): Boolean {
+        val saved = stations.value
+        if (saved.any { it.id == station.id }) stations.value = saved.filter { it.id != station.id }
+        else if (saved.size >= MAX_STATIONS) return false
+        else stations.value = saved + station
+        return true
+    }
+
     fun addSearch(q: String) { searches.value = (listOf(q) + searches.value.filter { !it.equals(q, true) }).take(12) }
+
+    companion object { const val MAX_STATIONS = 30 }
 
     data class SavedQueue(val ids: List<String>, val index: Int, val position: Long, val radio: String?)
 

@@ -7,6 +7,8 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.20',
+    changes: ['« Garder hors-ligne » ne suit plus l\'app Android : ce que tu gardes dans l\'app reste dans l\'app, ce que tu gardes ici reste sur le site'] },
   { version: '1.0.19',
     changes: ['L\'app Android peut se relier à ton compte : favoris, playlists, écoutes et réglages deviennent communs avec le site',
       'Sur Android, une icône à côté du mode voiture ouvre l\'application native, ou la télécharge si elle n\'est pas installée',

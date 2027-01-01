@@ -8,6 +8,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.onde.OndeApp
 import app.onde.data.Blocked
+import app.onde.data.Station
 import app.onde.data.Track
 import app.onde.data.blockedArtistKey
 import app.onde.data.blockedTrackKey
@@ -33,6 +34,8 @@ data class PlayerState(
     val index: Int = 0,
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val shuffled: Boolean = false,
+    /** La station en direct en cours, quand [track] en est une. */
+    val station: Station? = null,
 )
 
 /** Commandes de lecture côté interface. À utiliser depuis le thread principal. */
@@ -85,6 +88,7 @@ class PlayerConnection(private val app: OndeApp) {
             index = c.currentMediaItemIndex,
             repeat = c.repeatMode,
             shuffled = originalOrder != null,
+            station = c.currentMediaItem?.toStation(),
         )
     }
 
@@ -98,6 +102,19 @@ class PlayerConnection(private val app: OndeApp) {
         originalOrder = if (shuffle) items.map { it.uid } else null
         command {
             setMediaItems(if (shuffle) items.shuffled() else items, if (shuffle) 0 else start, 0)
+            prepare()
+            play()
+        }
+    }
+
+    /** Écoute une radio en direct, seule dans la file. */
+    fun play(station: Station) {
+        radioJob?.cancel()
+        app.radio.value = null
+        originalOrder = null
+        val item = station.toMediaItem()
+        command {
+            setMediaItem(item)
             prepare()
             play()
         }

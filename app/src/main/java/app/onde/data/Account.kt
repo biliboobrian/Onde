@@ -96,10 +96,10 @@ class Account(private val app: OndeApp) {
             val mix = app.settings.mixId.value
             val tracks = app.library.libraryTracks().first()
             val playlists = app.library.playlists().first().filter { it.id != mix }.reversed().map { p ->
-                JSONObject().put("name", p.name).put("offline", p.offline).put("tracks", JSONArray(app.library.playlistTracks(p.id).first().map { it.id }))
+                JSONObject().put("name", p.name).put("tracks", JSONArray(app.library.playlistTracks(p.id).first().map { it.id }))
             }
             val body = JSONObject().put("device", device).put("settings", app.settings.shared())
-                .put("tracks", JSONArray(tracks.map { it.json().put("likedAt", it.likedAt).put("offline", it.offline).put("playedAt", it.playedAt).put("plays", it.plays) }))
+                .put("tracks", JSONArray(tracks.map { it.json().put("likedAt", it.likedAt).put("playedAt", it.playedAt).put("plays", it.plays) }))
                 .put("playlists", JSONArray(playlists))
                 .put("blocked", JSONArray(app.library.blocked().first().map { JSONObject().put("key", it.key).put("label", it.label) }))
             call(server, cookie, "POST", "/api/sync/merge", body)

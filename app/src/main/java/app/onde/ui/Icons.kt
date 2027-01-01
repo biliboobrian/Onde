@@ -24,6 +24,7 @@ object OndeIcons {
 
     val home by stroke("M4 11l8-7 8 7v9h-5v-6H9v6H4z")
     val android by stroke("M4.5 17a7.5 7.5 0 0 1 15 0zM7.5 6l1.8 3.2M16.5 6l-1.8 3.2M9 13.5h.01M15 13.5h.01")
+    val live by stroke("M12 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM12 12.5V21M8.5 14.5a5 5 0 1 1 7 0M5.6 17.4a9 9 0 1 1 12.8 0")
     val search by stroke("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5")
     val library by stroke("M6 3h12v18l-6-4-6 4z")
     val settings by stroke("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")

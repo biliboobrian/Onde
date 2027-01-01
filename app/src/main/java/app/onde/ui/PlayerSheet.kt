@@ -36,7 +36,11 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import app.onde.OndeApp
+import app.onde.data.Settings
+import app.onde.data.Station
 import app.onde.data.Track
+import app.onde.data.isStation
 import app.onde.data.sourceName
 import app.onde.playback.PlayerState
 import kotlinx.coroutines.delay
@@ -152,11 +156,21 @@ private fun TopBar(track: Track, modifier: Modifier, onCollapse: (() -> Unit)?) 
     Row(modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onCollapse != null) IconBtn(OndeIcons.down, "Fermer le lecteur", onCollapse)
         Text(
-            radio ?: "Lecture en cours", Modifier.weight(1f), color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (isStation(track.id)) "Radio en direct" else radio ?: "Lecture en cours", Modifier.weight(1f), color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = if (onCollapse != null) TextAlign.Center else null,
         )
-        IconBtn(OndeIcons.more, "Actions pour ce titre", { sheets.open(track) })
+        // Le menu des titres (favoris, playlists, hors-ligne) ne vaut pas pour un flux en direct.
+        if (isStation(track.id)) Spacer(Modifier.size(44.dp)) else IconBtn(OndeIcons.more, "Actions pour ce titre", { sheets.open(track) })
     }
+}
+
+/** Enregistre ou retire une station, et le dit. */
+fun toggleStation(app: OndeApp, station: Station) {
+    val saved = app.settings.stations.value.any { it.id == station.id }
+    app.messages.tryEmit(
+        if (!app.settings.toggleStation(station)) "${Settings.MAX_STATIONS} stations au plus : retires-en une d'abord"
+        else if (saved) "« ${station.name} » retirée de tes stations" else "« ${station.name} » ajoutée à tes stations"
+    )
 }
 
 /** Position lue régulièrement, seulement tant que l'élément est affiché. */
@@ -173,6 +187,8 @@ private fun MiniControls(state: PlayerState, modifier: Modifier) {
     val player = LocalApp.current.player
     val track = state.track!!
     val position by playbackProgress(state)
+    val liveTitle by LocalApp.current.liveTitle.collectAsStateWithLifecycle()
+    val live = state.station != null
     Box(modifier.fillMaxWidth().height(Mini)) {
         Row(
             Modifier.fillMaxSize().padding(start = 12.dp + MiniCover + 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -180,14 +196,14 @@ private fun MiniControls(state: PlayerState, modifier: Modifier) {
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                Text(track.artist, color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (live) liveTitle ?: "En direct" else track.artist, color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = player::toggle), contentAlignment = Alignment.Center) {
                 if (state.loading) Spinner() else Icon(if (state.playing) OndeIcons.pause else OndeIcons.play, if (state.playing) "Pause" else "Lecture", Modifier.size(30.dp))
             }
-            IconBtn(OndeIcons.next, "Titre suivant", player::next, iconSize = 30.dp)
+            IconBtn(OndeIcons.next, "Titre suivant", player::next, iconSize = 30.dp, enabled = !live || state.index < state.queue.size - 1)
         }
-        Box(
+        if (!live) Box(
             Modifier.align(Alignment.BottomStart).fillMaxWidth((position.toFloat() / player.duration.coerceAtLeast(1)).coerceIn(0f, 1f)).height(3.dp).background(Onde.primary),
         )
     }
@@ -200,7 +216,10 @@ private fun Controls(state: PlayerState, modifier: Modifier, arrangement: Arrang
     val player = app.player
     val sheets = LocalSheets.current
     val track = state.track!!
-    val liked = track.id in LocalLiked.current
+    val station = state.station
+    val stations by app.settings.stations.flow.collectAsStateWithLifecycle()
+    val liveTitle by app.liveTitle.collectAsStateWithLifecycle()
+    val liked = if (station != null) stations.any { it.id == station.id } else track.id in LocalLiked.current
     val position by playbackProgress(state)
     var seeking by remember(track.id) { mutableStateOf<Float?>(null) }
     val duration = player.duration.coerceAtLeast(1)
@@ -213,14 +232,22 @@ private fun Controls(state: PlayerState, modifier: Modifier, arrangement: Arrang
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(track.title, fontSize = 22.sp, lineHeight = 30.8.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, Modifier.clickable(enabled = track.artist.isNotEmpty()) { sheets.openArtist(track.artist) },
+                if (station != null) Text(liveTitle ?: track.artist, color = Onde.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Text(track.artist, Modifier.clickable(enabled = track.artist.isNotEmpty()) { sheets.openArtist(track.artist) },
                     color = Onde.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconBtn(if (liked) OndeIcons.heartFilled else OndeIcons.heart, if (liked) "Retirer des favoris" else "Ajouter aux favoris",
+            if (station != null) IconBtn(if (liked) OndeIcons.heartFilled else OndeIcons.heart, if (liked) "Retirer de mes stations" else "Ajouter à mes stations",
+                { toggleStation(app, station) }, tint = if (liked) Onde.primary else Color.Unspecified)
+            else IconBtn(if (liked) OndeIcons.heartFilled else OndeIcons.heart, if (liked) "Retirer des favoris" else "Ajouter aux favoris",
                 { app.scope.launch { app.library.setLiked(track, !liked) } }, tint = if (liked) Onde.primary else Color.Unspecified)
         }
 
-        Column {
+        // Un direct n'a ni durée ni position : rien à parcourir.
+        if (station != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (state.playing && !state.loading) Onde.danger else Onde.muted))
+            Text(if (state.loading) "Connexion…" else if (state.playing) "En direct" else "En pause", color = Onde.muted, fontSize = 14.sp, lineHeight = 19.6.sp)
+        }
+        else Column {
             val at = seeking ?: position.toFloat().coerceIn(0f, duration.toFloat())
             Range(at, { seeking = it }, Modifier.fillMaxWidth(), 0f..duration.toFloat(), step = 1000f, onDone = { seeking?.let { player.seek(it.toLong()) }; seeking = null })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -232,21 +259,22 @@ private fun Controls(state: PlayerState, modifier: Modifier, arrangement: Arrang
         }
 
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            IconBtn(OndeIcons.shuffle, "Lecture aléatoire", player::toggleShuffle, lit = state.shuffled)
-            IconBtn(OndeIcons.previous, "Titre précédent", player::previous, size = 56.dp, iconSize = 36.dp)
+            val alone = station != null && state.queue.size < 2
+            IconBtn(OndeIcons.shuffle, "Lecture aléatoire", player::toggleShuffle, lit = state.shuffled, enabled = !alone)
+            IconBtn(OndeIcons.previous, "Titre précédent", player::previous, size = 56.dp, iconSize = 36.dp, enabled = !alone)
             Box(Modifier.size(72.dp).clip(CircleShape).background(Onde.primary).clickable(role = Role.Button, onClick = player::toggle), contentAlignment = Alignment.Center) {
                 if (state.loading) Spinner(color = Onde.onPrimary, track = Color.Transparent)
                 else Icon(if (state.playing) OndeIcons.pause else OndeIcons.play, if (state.playing) "Pause" else "Lecture", Modifier.size(36.dp), Onde.onPrimary)
             }
-            IconBtn(OndeIcons.next, "Titre suivant", player::next, size = 56.dp, iconSize = 36.dp)
-            IconBtn(if (state.repeat == Player.REPEAT_MODE_ONE) OndeIcons.repeatOne else OndeIcons.repeat, "Répétition", player::cycleRepeat, lit = state.repeat != Player.REPEAT_MODE_OFF)
+            IconBtn(OndeIcons.next, "Titre suivant", player::next, size = 56.dp, iconSize = 36.dp, enabled = !alone)
+            IconBtn(if (state.repeat == Player.REPEAT_MODE_ONE) OndeIcons.repeatOne else OndeIcons.repeat, "Répétition", player::cycleRepeat, lit = state.repeat != Player.REPEAT_MODE_OFF, enabled = !alone)
         }
 
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconBtn(OndeIcons.timer, "Minuteur de sommeil", { sheets.sleep = true }, lit = sleep != null)
             IconBtn(OndeIcons.eq, "Égaliseur", { sheets.equalizer = true }, lit = equalizer)
-            IconBtn(OndeIcons.radio, "Lancer une radio à partir de ce titre", { player.startRadio(track) })
-            IconBtn(OndeIcons.playlistAdd, "Ajouter à une playlist", { sheets.addToPlaylist = listOf(track) })
+            IconBtn(OndeIcons.radio, "Lancer une radio à partir de ce titre", { player.startRadio(track) }, enabled = station == null)
+            IconBtn(OndeIcons.playlistAdd, "Ajouter à une playlist", { sheets.addToPlaylist = listOf(track) }, enabled = station == null)
             IconBtn(OndeIcons.queue, "File d'attente", onQueue)
         }
 
@@ -291,7 +319,7 @@ private fun QueueSheet(state: PlayerState, onClose: () -> Unit) {
         }
     }
     if (saving) NameDialog("Enregistrer la file", radio.orEmpty(), "Enregistrer", { saving = false }) { name ->
-        val tracks = state.queue.map { it.track }
+        val tracks = state.queue.map { it.track }.filterNot { isStation(it.id) }
         app.scope.launch { app.library.createPlaylist(name, tracks); app.messages.emit("File enregistrée comme playlist") }
     }
 }

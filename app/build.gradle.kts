@@ -64,6 +64,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
 
     implementation("androidx.media3:media3-exoplayer:1.11.2")
+    // Beaucoup de radios en direct diffusent en HLS.
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.room:room-runtime:2.8.5")

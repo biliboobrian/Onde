@@ -64,7 +64,7 @@ fun AccountDialog(onDismiss: () -> Unit) {
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), onDone = { if (ready) connect() })
                 error?.let { Text(it, color = Onde.danger, fontSize = 14.sp, lineHeight = 19.6.sp) }
             } else {
-                Text("Relié à ${current?.server}. Favoris, playlists, écoutes et réglages sont communs avec le site ; les téléchargements restent ceux de cet appareil.", color = Onde.muted)
+                Text("Relié à ${current?.server}. Favoris, playlists, écoutes et réglages sont communs avec le site ; les téléchargements et le choix « hors-ligne » restent ceux de cet appareil.", color = Onde.muted)
                 Text(
                     when {
                         syncing -> "Synchronisation en cours…"

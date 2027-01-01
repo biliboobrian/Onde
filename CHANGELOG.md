@@ -2,6 +2,13 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.18
+
+- Radios en direct : depuis l'accueil, cherche une station dans un annuaire mondial, écoute-la en continu et garde tes préférées ; le lecteur affiche le titre diffusé quand la station l'annonce
+- Tes stations se retrouvent aussi dans le mode voiture, sous « Radios », et sur Android Auto
+- « Garder hors-ligne » est propre à chaque appareil : ce que tu gardes dans l'app ne se télécharge plus sur le site, et inversement, pour un titre comme pour une playlist
+- « Garder les favoris hors-ligne » se règle aussi dans l'app sans toucher au site
+
 ## 1.0.17
 
 - Compte Onde : l'icône de profil, en haut de l'accueil, relie l'app au compte que tu utilises sur le site
