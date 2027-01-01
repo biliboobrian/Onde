@@ -1,3 +1,4 @@
+import { report } from './errors'
 import { standalone } from './install.svelte'
 import { ui } from './nav.svelte'
 import { toast } from './store.svelte'
@@ -73,7 +74,8 @@ async function watchPermission() {
 /** Dictée prête à l'emploi : un micro bloqué ouvre le panneau qui explique comment l'autoriser. */
 export async function dictate(): Promise<string | undefined> {
   try { return await listen() } catch (e) {
-    if (e instanceof MicBlocked) { ui.sheet = { kind: 'mic' }; watchPermission() }
+    if (e instanceof MicBlocked) { report('autorisation', 'Micro bloqué pour la dictée'); ui.sheet = { kind: 'mic' }; watchPermission() }
+    else if ((e as Error)?.message === 'Aucun micro détecté') { report('son', 'Aucun micro détecté'); toast('Aucun micro détecté') }
     else toast(e instanceof Error ? e.message : String(e))
     return undefined
   }

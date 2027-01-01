@@ -3,6 +3,9 @@ package app.onde.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -16,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -104,6 +108,8 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(Listener())
+        player.addAnalyticsListener(Faults())
+        (getSystemService(Context.AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(devices, null)
 
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -170,7 +176,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) { failures = 0; waitingForNetwork = false } else saveQueue()
+            if (isPlaying) { failures = 0; waitingForNetwork = false } else { playedAt = SystemClock.elapsedRealtime(); saveQueue() }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -307,8 +313,40 @@ class PlaybackService : MediaLibraryService() {
     /** Attend que le titre courant ait réellement été joué [ms] millisecondes. */
     private suspend fun Player.awaitPlayed(ms: Long) { var played = 0L; while (played < ms) { delay(1_000); if (isPlaying) played += 1_000 } }
 
+    /** Ce qui vient de lire, pour situer une erreur. */
+    private fun playing() = player.currentMediaItem?.let { "${it.mediaMetadata.title} (${it.mediaId})" } ?: "aucun titre"
+
+    /** Pannes de la sortie audio que le lecteur surmonte seul : elles ne passent pas par [recover]. */
+    private inner class Faults : AnalyticsListener {
+        override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) =
+            app.errors.report(if (app.errors.onBluetooth()) "bluetooth" else "son", "Sortie audio en panne", audioSinkError, "${playing()} · sortie : ${app.errors.output()}")
+        override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) =
+            app.errors.report("son", "Décodeur audio en panne", audioCodecError, playing())
+        override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) =
+            app.errors.report(if (app.errors.onBluetooth()) "bluetooth" else "son", "Coupure du son : tampon audio vide", "${playing()} · sortie : ${app.errors.output()} · ${elapsedSinceLastFeedMs} ms sans données")
+    }
+
+    /** Un casque ou une enceinte Bluetooth qui décroche en pleine lecture. */
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            val gone = removed.firstOrNull { it.isSink && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER) } ?: return
+            // La lecture se met en pause d'elle-même quand la sortie disparaît : on regarde si elle jouait à l'instant.
+            if (player.isPlaying || SystemClock.elapsedRealtime() - playedAt < 3_000)
+                app.errors.report("bluetooth", "Appareil Bluetooth déconnecté pendant la lecture", "${gone.productName} · ${playing()}")
+        }
+    }
+    /** Dernier moment où le lecteur jouait. */
+    private var playedAt = 0L
+
     private fun recover(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
+        val code = error.errorCode
+        val output = code in 5000..5999
+        app.errors.report(
+            if (output && app.errors.onBluetooth()) "bluetooth" else if (code in 2000..2999) "connexion" else "son",
+            (if (output) "Sortie audio en panne" else if (code in 2000..2999) (if (app.network.online) "Chargement du son échoué" else "Lecture interrompue : plus de réseau") else "Lecture impossible") + " (${error.errorCodeName})",
+            error, "${playing()} · sortie : ${app.errors.output()}",
+        )
         val causes = generateSequence<Throwable>(error) { it.cause }
         when {
             causes.any { it is FormatGoneException } && failures++ < 3 -> { app.cache.remove(item.mediaId); player.prepare() }
@@ -578,6 +616,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        (getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(devices)
         saveQueue()
         app.sleep.value = null
         tail?.release()

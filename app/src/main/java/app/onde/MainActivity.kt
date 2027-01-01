@@ -124,7 +124,9 @@ private fun App() {
     LaunchedEffect(Unit) { app.messages.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) } }
 
     if (Build.VERSION.SDK_INT >= 33) {
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) app.errors.reportOnce("autorisation", "Notifications refusées", "Sans elles, pas de commandes de lecture dans le volet ni d'avancement des téléchargements")
+        }
         LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 

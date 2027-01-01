@@ -75,6 +75,9 @@ class Account(private val app: OndeApp) {
     private fun call(method: String, path: String, body: JSONObject? = null) =
         call(prefs.getString("server", null)!!, prefs.getString("cookie", null), method, path, body).first
 
+    /** Envoi annexe au serveur du compte (erreurs de l'app) ; lève [AccountException] s'il échoue. */
+    fun send(path: String, body: JSONObject) { call("POST", path, body) }
+
     /**
      * Relie l'app au compte [name] du serveur [address]. La première fois, la bibliothèque de l'app est fusionnée avec
      * celle du compte. Si l'app est déjà reliée à ce compte (session expirée), seule la session est rouverte.
@@ -138,8 +141,13 @@ class Account(private val app: OndeApp) {
                 throw e
             } catch (e: AccountException) {
                 // Serveur injoignable : silencieux, l'envoi reprendra. Session refusée : l'utilisateur doit se reconnecter.
-                if (e.status == 401) mutable.value = mutable.value?.copy(error = "Session expirée : reconnecte-toi")
-            } catch (_: Exception) {
+                if (e.status == 401) {
+                    mutable.value = mutable.value?.copy(error = "Session expirée : reconnecte-toi")
+                    app.errors.report("autorisation", "Session du compte expirée")
+                } else if (e.status == 0) app.errors.report("connexion", "Serveur du compte injoignable")
+                else app.errors.report("synchro", "Synchronisation refusée par le serveur (${e.status})", e.message.orEmpty())
+            } catch (e: Exception) {
+                app.errors.report("synchro", "Synchronisation échouée", e)
             } finally {
                 syncing.value = false
                 lock.unlock()

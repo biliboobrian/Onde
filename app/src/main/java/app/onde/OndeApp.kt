@@ -9,6 +9,7 @@ import app.onde.data.Bandcamp
 import app.onde.data.Hearthis
 import app.onde.data.Catalog
 import app.onde.data.Db
+import app.onde.data.ErrorLog
 import app.onde.data.Imports
 import app.onde.data.LibraryDao
 import app.onde.data.MIGRATION_1_2
@@ -72,6 +73,8 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
     val cache by lazy { AudioCache(this) }
     val autoBackup by lazy { AutoBackup(this) }
     val account by lazy { Account(this) }
+    /** Erreurs rencontrées par l'app, envoyées au compte pour l'historique de l'administrateur. */
+    val errors by lazy { ErrorLog(this) }
     val updater by lazy { Updater(this, http, settings, scope) }
     val player by lazy { PlayerConnection(this) }
 
@@ -93,6 +96,7 @@ class OndeApp : Application(), SingletonImageLoader.Factory {
         library = Room.databaseBuilder(this, Db::class.java, "library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().library()
         network = NetworkMonitor(this)
         account.start()
+        errors.start()
         // Reliée à un compte, l'app reçoit le mix que le serveur prépare pour lui : elle ne fait plus le sien.
         scope.launch { combine(settings.dailyMix.flow, account.state) { on, linked -> on && linked == null }.distinctUntilChanged().collect { DailyMixWorker.schedule(this@OndeApp, it) } }
         scope.launch { settings.backupFolder.flow.collect { AutoBackup.schedule(this@OndeApp, it.isNotEmpty()) } }

@@ -5,6 +5,8 @@
   --text: hsl(var(--h) 25% 94%); --muted: hsl(var(--h) 10% 68%); --danger: #ff8a80;
   --nav: 64px; --mini: 72px; --gutter: 24px;
   color-scheme: dark;
+  /* Barres de défilement : la teinte de la lecture en cours, sur le fond de l'écran. */
+  scrollbar-color: var(--container) transparent; scrollbar-width: thin;
   transition: --h 0.6s;
 }
 :root.light {
@@ -162,7 +164,7 @@ select.field option:checked { background: var(--container); color: var(--primary
   select.field { display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer; }
   select.field::picker-icon { color: var(--muted); }
   select.field::picker(select) { margin-block: 6px; padding: 6px; border: 0; border-radius: 16px; background: var(--surface); color: var(--text);
-    box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); max-height: min(60dvh, 420px); scrollbar-width: thin; scrollbar-color: var(--surface2) transparent; }
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); max-height: min(60dvh, 420px); }
   select.field option { min-height: 40px; padding: 0 14px; border-radius: 10px; background: none; }
   select.field option::checkmark { display: none; }
   select.field option:hover, select.field option:focus-visible { background: var(--surface2); outline: none; }

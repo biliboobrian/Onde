@@ -7,6 +7,10 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.23',
+    changes: ['Sur ordinateur, les barres de défilement prennent la teinte de la lecture en cours, sur le fond de l\'écran',
+      'Le site et l\'app Android signalent à l\'administrateur les erreurs qu\'ils rencontrent (lecture, réseau, autorisations, plantages)'],
+    admin: ['Historique : nouvel écran « Erreurs des appareils », une ligne par erreur avec son nombre d\'occurrences, le compte, l\'appareil et la version, filtrable par sorte (connexion, son, Bluetooth, autorisation, stockage, synchronisation, plantage)'] },
   { version: '1.0.22',
     changes: ['Sur ordinateur, les listes déroulantes (pays des radios, tri, réglages) prennent les couleurs du thème et de la lecture en cours'] },
   { version: '1.0.21',

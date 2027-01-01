@@ -1,4 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
+import { watchErrors } from './errors'
 import { get, post, put, del, session, type Mood, type Playlist, type Station, type Track, type User } from './api'
 
 export interface Settings {
@@ -82,6 +83,7 @@ export async function loadState() {
     // Un import ou un trajet vient d'avancer : les écrans ouverts se rechargent.
     if (busy || s.notices.length) app.version++
     app.user = s.user
+    if (s.user) watchErrors()
   } catch (e) {
     if (app.user === undefined) app.user = null
   }

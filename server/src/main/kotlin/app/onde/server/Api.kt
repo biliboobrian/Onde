@@ -151,6 +151,32 @@ fun Route.api(onde: Onde) {
         if (mb !in 100..100_000_000) throw Fail(HttpStatusCode.BadRequest, "Taille de cache hors limites")
         app.setCacheLimit(mb, user.name)
     }
+    // Erreurs que le site et l'app Android rencontrent chez l'utilisateur (lecture, réseau, autorisations, plantages…).
+    on(HttpMethod.Post, "/api/errors") {
+        val b = body()
+        val client = b.optString("client").takeIf { it == "web" || it == "android" } ?: throw Fail(HttpStatusCode.BadRequest, "Client inconnu")
+        val version = b.optString("version").take(20); val device = b.optString("device").take(200)
+        val now = System.currentTimeMillis()
+        val errors = b.optJSONArray("errors") ?: JSONArray()
+        for (i in 0 until minOf(errors.length(), 30)) {
+            val e = errors.optJSONObject(i) ?: continue
+            val kind = e.optString("kind").takeIf { it in ERROR_KINDS } ?: "autre"
+            val message = e.optString("message").trim().take(200)
+            if (message.isEmpty()) continue
+            // L'horloge du client peut être fausse : jamais dans le futur.
+            val at = e.optLong("at", now).let { if (it in 1..now) it else now }
+            db.clientError(user.name, client, version, device, kind, message, e.optString("detail").take(600), at, e.optInt("count", 1).coerceIn(1, 1000))
+        }
+        JSONObject()
+    }
+    on(HttpMethod.Get, "/api/admin/errors", Access.Admin) {
+        val kinds = call.request.queryParameters["kinds"]?.split(',')?.filter { it in ERROR_KINDS }.orEmpty()
+        JSONArray(db.clientErrors(kinds).map {
+            JSONObject().put("id", it.id).put("first", it.first).put("at", it.at).put("user", it.user).put("client", it.client).put("version", it.version)
+                .put("device", it.device).put("kind", it.kind).put("message", it.message).put("detail", it.detail).put("count", it.count)
+        })
+    }
+    on(HttpMethod.Delete, "/api/admin/errors", Access.Admin) { db.clearClientErrors(); JSONObject() }
     on(HttpMethod.Get, "/api/admin/events", Access.Admin) {
         val q = call.request.queryParameters
         val types = q["types"]?.split(',')?.filter { it.isNotBlank() }?.take(20).orEmpty()
@@ -365,4 +391,6 @@ fun Route.api(onde: Onde) {
     }
 }
 
+/** Sortes d'erreurs que les clients signalent. */
+private val ERROR_KINDS = setOf("connexion", "son", "bluetooth", "autorisation", "stockage", "synchro", "plantage", "autre")
 private const val MAX_COVER = 5L * 1024 * 1024

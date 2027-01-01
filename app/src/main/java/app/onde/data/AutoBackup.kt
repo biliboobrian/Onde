@@ -47,7 +47,8 @@ class AutoBackup(private val app: OndeApp) {
             app.settings.backupFailed.value = false
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            app.errors.report("stockage", "Sauvegarde automatique échouée", e)
             app.settings.backupFailed.value = true // dossier supprimé, carte retirée ou accès révoqué
         }
     }

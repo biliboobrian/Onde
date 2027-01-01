@@ -221,6 +221,35 @@ class Db(file: File) {
         before, *types.toTypedArray(), limit,
     ) { Event(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5)) }
 
+    // --- Erreurs des clients (site et app Android) ---
+
+    /**
+     * Compile une erreur signalée par un client : la même erreur du même compte sur le même client ne fait qu'une
+     * ligne, avec son nombre d'occurrences, sa première et sa dernière date, et le dernier contexte connu.
+     */
+    fun clientError(user: String, client: String, version: String, device: String, kind: String, message: String, detail: String, at: Long, count: Int) {
+        runCatching {
+            update(
+                """INSERT INTO client_errors(first, at, user, client, version, device, kind, message, detail, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(user, client, kind, message) DO UPDATE SET at = max(at, excluded.at), first = min(first, excluded.first),
+                   count = count + excluded.count, version = excluded.version, device = excluded.device, detail = excluded.detail""",
+                at, at, user, client, version, device, kind, message, detail, count,
+            )
+            update("DELETE FROM client_errors WHERE id NOT IN (SELECT id FROM client_errors ORDER BY at DESC LIMIT $MAX_CLIENT_ERRORS)")
+        }
+    }
+
+    class ClientError(val id: Long, val first: Long, val at: Long, val user: String, val client: String, val version: String, val device: String,
+        val kind: String, val message: String, val detail: String, val count: Int)
+
+    /** Erreurs compilées, la plus récente d'abord ; toutes les sortes si [kinds] est vide. */
+    fun clientErrors(kinds: List<String>) = query(
+        "SELECT id, first, at, user, client, version, device, kind, message, detail, count FROM client_errors" +
+            (if (kinds.isEmpty()) "" else " WHERE kind IN (${kinds.joinToString { "?" }})") + " ORDER BY at DESC LIMIT 300", *kinds.toTypedArray(),
+    ) { ClientError(it.getLong(1), it.getLong(2), it.getLong(3), it.getString(4), it.getString(5), it.getString(6), it.getString(7), it.getString(8), it.getString(9), it.getString(10), it.getInt(11)) }
+
+    fun clearClientErrors() = update("DELETE FROM client_errors")
+
     fun userName(id: Long) = query("SELECT name FROM users WHERE id = ?", id) { it.getString(1) }.firstOrNull()
 
     /** « Titre · Artiste » si le titre est connu, son identifiant sinon. */
@@ -228,6 +257,7 @@ class Db(file: File) {
 
     private companion object {
         const val MAX_EVENTS = 20_000
+        const val MAX_CLIENT_ERRORS = 2_000
 
         /** Un titre et ce que le compte en a fait ; le premier paramètre est le compte. */
         const val TRACKS = """SELECT t.id, t.title, t.artist, t.duration, t.cover, COALESCE(u.liked_at, 0) AS liked_at,
@@ -255,6 +285,9 @@ class Db(file: File) {
                 created INTEGER NOT NULL, PRIMARY KEY(user, key));
             CREATE TABLE IF NOT EXISTS audio(id TEXT PRIMARY KEY, size INTEGER NOT NULL, mime TEXT NOT NULL, date INTEGER NOT NULL, loudness REAL);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS client_errors(id INTEGER PRIMARY KEY AUTOINCREMENT, first INTEGER NOT NULL, at INTEGER NOT NULL, user TEXT NOT NULL,
+                client TEXT NOT NULL, version TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, detail TEXT NOT NULL,
+                count INTEGER NOT NULL, UNIQUE(user, client, kind, message));
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, type TEXT NOT NULL, user TEXT, detail TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS user_tracks_user ON user_tracks(user);
             CREATE INDEX IF NOT EXISTS playlist_tracks_track ON playlist_tracks(track)

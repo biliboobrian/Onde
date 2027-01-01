@@ -29,6 +29,7 @@
     done: async () => { await attempt(() => del(`/api/admin/users/${u.id}`)); loadUsers() } } }
 
   // --- Historique ---
+  const ERRORS = 'errors'
   interface Event { id: number; at: number; type: string; user: string | null; detail: string }
   const kinds: Record<string, { label: string; icon: string }> = {
     download: { label: 'Téléchargement', icon: 'download' }, download_failed: { label: 'Téléchargement échoué', icon: 'block' },
@@ -39,9 +40,31 @@
   }
   const filters = [
     ['', 'Tout'], ['download,download_failed,evict,cache', 'Téléchargements'], ['search', 'Recherches'],
-    ['register,login,login_failed,invite,user_deleted,password,role', 'Comptes'], ['import,mix,trip', 'Playlists'],
+    ['register,login,login_failed,invite,user_deleted,password,role', 'Comptes'], ['import,mix,trip', 'Playlists'], [ERRORS, 'Erreurs des appareils'],
   ]
   let filter = $state('')
+
+  // --- Erreurs des appareils : ce que le site et l'app Android rencontrent chez les utilisateurs, une ligne par erreur ---
+  interface ClientError { id: number; first: number; at: number; user: string; client: 'web' | 'android'; version: string; device: string; kind: string; message: string; detail: string; count: number }
+  const errorKinds: Record<string, { label: string; icon: string }> = {
+    connexion: { label: 'Connexion', icon: 'offline' }, son: { label: 'Son', icon: 'note' }, bluetooth: { label: 'Bluetooth', icon: 'radio' },
+    autorisation: { label: 'Autorisation', icon: 'block' }, stockage: { label: 'Stockage', icon: 'download' }, synchro: { label: 'Synchronisation', icon: 'repeat' },
+    plantage: { label: 'Plantage', icon: 'bolt' }, autre: { label: 'Autre', icon: 'more' },
+  }
+  let errorKind = $state('')
+  let errors = $state<ClientError[] | null>(null)
+  async function loadErrors() {
+    const kind = errorKind
+    try {
+      const list = await get<ClientError[]>(`/api/admin/errors?kinds=${kind}`)
+      if (kind === errorKind) errors = list
+    } catch (e) {
+      toast((e as Error).message)
+      errors ??= []
+    }
+  }
+  const clearErrors = () => { ui.sheet = { kind: 'confirm', title: 'Vider la liste des erreurs ?', text: 'Toutes les erreurs signalées par les appareils seront effacées. Celles qui se reproduisent reviendront.', action: 'Vider',
+    done: async () => { await attempt(() => del('/api/admin/errors')); errors = null; loadErrors() } } }
   let events = $state<Event[] | null>(null)
   let more = $state(false)
   let loading = $state(false)
@@ -91,6 +114,7 @@
   $effect(() => {
     if (tab === 'utilisateurs') loadUsers()
     else if (tab === 'disque') loadDisk()
+    else if (filter === ERRORS) { errorKind; loadErrors() }
     else { filter; loadEvents(true) }
   })
 </script>
@@ -124,7 +148,34 @@
       <button class="pill-tab" class:on={filter === types} onclick={() => { if (filter !== types) { events = null; filter = types } }}>{label}</button>
     {/each}
   </div>
-  {#if events === null}
+  {#if filter === ERRORS}
+    <div class="row" style="gap: 0; padding-right: 12px">
+      <div class="pills grow" style="padding-block: 4px 8px">
+        <button class="pill-tab" class:on={errorKind === ''} onclick={() => { if (errorKind !== '') { errors = null; errorKind = '' } }}>Toutes</button>
+        {#each Object.entries(errorKinds) as [id, k]}
+          <button class="pill-tab" class:on={errorKind === id} onclick={() => { if (errorKind !== id) { errors = null; errorKind = id } }}>{k.label}</button>
+        {/each}
+      </div>
+      <button class="btn text" disabled={!errors?.length} onclick={clearErrors}>Vider</button>
+    </div>
+    {#if errors === null}
+      <span class="spinner center" style="display: block"></span>
+    {:else}
+      {#each errors as e (e.id)}
+        {@const kind = errorKinds[e.kind] ?? errorKinds.autre}
+        <div class="setting" style="align-items: flex-start"><Icon name={kind.icon} />
+          <span class="grow">
+            <span class="line"><span style="overflow-wrap: anywhere">{e.message}</span>{#if e.count > 1}<span class="status-chip on">{e.count} fois</span>{/if}</span>
+            <span class="muted small" style="display: block">{kind.label} · {e.user} · {e.client === 'android' ? 'App Android' : 'Site'} {e.version}{e.device ? ` · ${e.device}` : ''}</span>
+            {#if e.detail}<span class="muted small" style="display: block; overflow-wrap: anywhere">{e.detail}</span>{/if}
+            {#if e.count > 1}<span class="muted small" style="display: block">Première fois le {moment(e.first)}</span>{/if}
+          </span>
+          <span class="muted small" style="flex: none">{moment(e.at)}</span></div>
+      {:else}
+        <p class="pad muted small" style="padding-block: 24px">Aucune erreur signalée. Le site et l'app Android envoient ici ce qu'ils rencontrent : coupures de réseau, lecture impossible, autorisations refusées, plantages.</p>
+      {/each}
+    {/if}
+  {:else if events === null}
     <span class="spinner center" style="display: block"></span>
   {:else}
     {#each events as e (e.id)}

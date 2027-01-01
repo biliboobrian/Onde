@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.20
+
+- Reliée à un compte, l'app signale à l'administrateur du serveur les erreurs qu'elle rencontre : lecture impossible, coupure du son ou décrochage Bluetooth, réseau, synchronisation, stockage, autorisation refusée, plantage
+- Sans compte, rien n'est envoyé
+
 ## 1.0.19
 
 - Radios en direct : choisis le pays des stations les plus écoutées parmi près de 90, au lieu du seul pays du téléphone

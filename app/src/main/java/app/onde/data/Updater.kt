@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.core.content.FileProvider
 import app.onde.BuildConfig
+import app.onde.OndeApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,7 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                (context.applicationContext as OndeApp).errors.report("connexion", "Téléchargement de la mise à jour échoué", e)
                 mutable.value = UpdateState.Failed(release, e.message ?: "Téléchargement interrompu")
             }
         }

@@ -42,6 +42,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             } catch (e: Exception) {
                 if (e is RateLimitedException) {
                     app.messages.tryEmit("YouTube limite ta connexion : l'import reprendra tout seul")
+                    app.errors.report("connexion", "YouTube limite la connexion pendant un import")
                     return Result.retry()
                 }
                 // Une panne générale ne doit pas faire passer toute la liste pour introuvable.

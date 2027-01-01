@@ -1,4 +1,5 @@
 import { artUrl, audioUrl, get, isStation, post, type Station, type Track } from './api'
+import { report } from './errors'
 import { cached, prefetch, setCurrent, touch } from './cache.svelte'
 import { app, attempt, device, loadState, toast } from './store.svelte'
 
@@ -89,6 +90,7 @@ function startLive(station: Station) {
   live.src = station.url
   live.play().catch(e => {
     if (e?.name !== 'NotAllowedError' || currentStation()?.id !== station.id) return
+    report('autorisation', 'Lecture refusée par le navigateur', `Radio en direct · ${station.name}`)
     player.loading = false
     player.playing = false
   })
@@ -105,6 +107,7 @@ function liveFailed() {
   stopLive()
   player.loading = false
   player.playing = false
+  report(app.online ? 'son' : 'connexion', app.online ? 'Radio en direct injoignable' : 'Radio en direct interrompue : plus de réseau', `${s.name} · ${s.url.split('/')[2] ?? ''}${s.hls ? ' · flux découpé' : ''}`)
   toast(app.online ? `« ${s.name} » ne répond pas` : 'Pas de réseau : la radio en direct s\'arrête')
 }
 live.addEventListener('playing', () => { if (currentStation()) { player.loading = false; player.playing = true; liveErrors = 0 } })
@@ -144,11 +147,19 @@ function prime() {
 function start(a: HTMLAudioElement) {
   a.play().catch(e => {
     if (e?.name !== 'NotAllowedError' || a !== el()) return
+    report('autorisation', 'Lecture refusée par le navigateur', describe())
     player.loading = false
     player.playing = false
   })
   prime()
 }
+
+/** Le titre en cours, pour situer une erreur. */
+function describe() {
+  const t = currentTrack()
+  return t ? `${t.title} · ${t.artist} (${t.id})` : 'aucun titre'
+}
+const MEDIA_ERRORS: Record<number, string> = { 1: 'chargement abandonné', 2: 'réseau', 3: 'décodage', 4: 'source refusée ou format non lu' }
 
 // --- Volume homogène ---
 const lufs = new Map<string, number | null>()
@@ -301,6 +312,7 @@ function abortFade() {
   const from = el()
   from.volume = f.fromLevel
   fadeBlocked = relayBlocked = true
+  report('son', 'Fondu enchaîné interrompu par le navigateur', `${document.hidden ? 'App en arrière-plan' : 'App à l\'écran'} · ${describe()}`)
   if (from.ended) return load(f.next)
   player.index = f.previous
   trackChanged()
@@ -391,6 +403,9 @@ function failed() {
   const t = currentTrack()
   if (!t || !el().getAttribute('src')) return
   player.loading = false
+  const cause = el().error
+  report(app.online ? 'son' : 'connexion', app.online ? `Lecture impossible (${MEDIA_ERRORS[cause?.code ?? 0] ?? 'erreur inconnue'})` : 'Lecture interrompue : plus de réseau',
+    `${describe()}${cause?.message ? ` · ${cause.message}` : ''}`)
   if (!app.online) {
     // Sans réseau, on passe aux titres disponibles au lieu de s'arrêter.
     const next = app.settings.offlineFallback ? player.queue.findIndex((e, i) => i > player.index && cached.has(e.track.id)) : -1

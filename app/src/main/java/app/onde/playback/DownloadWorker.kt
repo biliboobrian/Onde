@@ -27,6 +27,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val id = missing.firstOrNull() ?: break
             if (app.filesDir.usableSpace < 300L * 1024 * 1024) {
                 app.messages.tryEmit("Espace insuffisant : téléchargements suspendus")
+                app.errors.report("stockage", "Espace insuffisant : téléchargements suspendus", "${app.filesDir.usableSpace / (1024 * 1024)} Mo libres")
                 return Result.failure()
             }
             // Refusé si l'app est en arrière-plan ; le travail continue alors sans notification.
@@ -36,8 +37,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 done++
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 if (!app.network.online) return Result.retry()
+                app.errors.report("connexion", "Téléchargement d'un titre échoué", e, id)
                 failed += id
             }
         }

@@ -1,3 +1,5 @@
+import { report } from './errors'
+
 export interface Track {
   id: string; title: string; artist: string; duration: number; cover: string; key: string
   likedAt: number; offline: boolean; playedAt: number; plays: number
@@ -22,13 +24,16 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       headers: { 'X-Onde': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     })
-  } catch {
+  } catch (e) {
+    // Hors ligne, c'est attendu ; en ligne, le serveur ou la route vers lui a un problème.
+    if (navigator.onLine) report('connexion', 'Serveur injoignable', `${method} ${path.split('?')[0]} · ${e instanceof Error ? e.message : e}`)
     throw new Error('Pas de réseau : le serveur est injoignable')
   }
   const text = await r.text()
   let json: any = {}
   try { json = text ? JSON.parse(text) : {} } catch { /* page d'erreur d'un relais */ }
   if (r.status === 401 && !path.startsWith('/api/auth/')) session.expired()
+  if (r.status >= 500) report('connexion', `Le serveur a répondu ${r.status}`, `${method} ${path.split('?')[0]}${json.error ? ` · ${json.error}` : ''}`)
   if (!r.ok) throw new Error(json.error ?? `Le serveur a répondu ${r.status}`)
   return json as T
 }

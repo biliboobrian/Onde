@@ -1,3 +1,4 @@
+import { report } from './errors'
 import { SvelteSet } from 'svelte/reactivity'
 import { audioUrl } from './api'
 import { app, device } from './store.svelte'
@@ -160,7 +161,12 @@ async function work() {
       // La file d'attente passe avant les titres gardés hors-ligne.
       const id = wanted.find(i => !cached.has(i)) ?? [...app.pinned].find(i => !cached.has(i) && !failed.has(i))
       if (!id) break
-      try { await fetchTrack(id) } catch { failed.add(id); wanted = wanted.filter(i => i !== id) }
+      try { await fetchTrack(id) } catch (e) {
+        failed.add(id)
+        wanted = wanted.filter(i => i !== id)
+        const full = (e as Error)?.name === 'QuotaExceededError'
+        if (full || app.online) report(full ? 'stockage' : 'connexion', full ? 'Stockage plein : titre non gardé sur l\'appareil' : 'Mise en cache d\'un titre échouée', `${id} · ${e instanceof Error ? e.message : e}`)
+      }
     }
   } finally {
     working = false
