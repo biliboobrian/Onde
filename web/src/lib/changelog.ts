@@ -7,6 +7,8 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.22',
+    changes: ['Sur ordinateur, les listes déroulantes (pays des radios, tri, réglages) prennent les couleurs du thème et de la lecture en cours'] },
   { version: '1.0.21',
     changes: ['Radios en direct : depuis l\'accueil, cherche une station dans un annuaire mondial ou parcours les plus écoutées d\'un pays, écoute-la en continu et garde tes préférées',
       'Tes stations sont communes au site et à l\'app Android, et se retrouvent dans le mode voiture, sous « Radios »',

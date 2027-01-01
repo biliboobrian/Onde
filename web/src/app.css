@@ -153,3 +153,18 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 @keyframes bounce { 0%, 100% { height: 5px; } 50% { height: 18px; } }
 .cover .veil { position: absolute; inset: 0; background: rgb(0 0 0 / 0.5); display: flex; align-items: center; justify-content: center; }
 select.field { appearance: none; height: 44px; width: auto; padding: 0 18px; }
+/* Liste déroulante : les couleurs du thème, au lieu de celles du système. */
+select.field option { background: var(--surface); color: var(--text); }
+select.field option:checked { background: var(--container); color: var(--primary); }
+/* Navigateurs récents sur ordinateur : la liste elle-même se dessine comme un panneau du site. */
+@supports (appearance: base-select) {
+  select.field, select.field::picker(select) { appearance: base-select; }
+  select.field { display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer; }
+  select.field::picker-icon { color: var(--muted); }
+  select.field::picker(select) { margin-block: 6px; padding: 6px; border: 0; border-radius: 16px; background: var(--surface); color: var(--text);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.45); max-height: min(60dvh, 420px); scrollbar-width: thin; scrollbar-color: var(--surface2) transparent; }
+  select.field option { min-height: 40px; padding: 0 14px; border-radius: 10px; background: none; }
+  select.field option::checkmark { display: none; }
+  select.field option:hover, select.field option:focus-visible { background: var(--surface2); outline: none; }
+  select.field option:checked { background: var(--container); color: var(--primary); font-weight: 600; }
+}
