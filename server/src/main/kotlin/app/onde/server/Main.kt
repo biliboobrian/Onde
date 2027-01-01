@@ -44,6 +44,7 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
     val audiomack = Audiomack(http, { meta("audiomackKey")?.let { key -> meta("audiomackSecret")?.let { key to it } } }, { setMeta("audiomackKey", it?.first); setMeta("audiomackSecret", it?.second) })
     val bandcamp = Bandcamp(http)
     val hearthis = Hearthis(http)
+    val stations = app.onde.data.Stations(http)
     val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis)
     /** Taille que le cache audio ne dépasse pas, en octets : celle que l'administrateur a réglée, sinon celle du lancement. */
     @Volatile var cacheLimit = (meta("cacheLimitMb")?.toLongOrNull() ?: cacheLimitMb) * 1024 * 1024

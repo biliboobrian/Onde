@@ -196,6 +196,16 @@ fun Route.api(onde: Onde) {
     on(HttpMethod.Get, "/api/sync") { Sync(app, user).state(call.request.queryParameters["rev"]) }
     on(HttpMethod.Post, "/api/sync") { body().let { Sync(app, user).push(device(it), it.getJSONArray("ops")) } }
     on(HttpMethod.Post, "/api/sync/merge") { body().let { Sync(app, user).merge(device(it), it) } }
+    // Annuaire des radios en direct, pour le site : le navigateur lit ensuite le flux de la station lui-même.
+    on(HttpMethod.Get, "/api/stations") {
+        val q = call.request.queryParameters
+        val secure = q["secure"] == "1"; val hls = q["hls"] != "0"
+        val query = q["q"]?.trim().orEmpty().take(80)
+        val country = q["country"]?.takeIf { Regex("[A-Za-z]{2}").matches(it) } ?: "FR"
+        val found = try { if (query.isNotEmpty()) app.stations.search(query, secure, hls) else app.stations.popular(country, secure, hls) }
+        catch (e: java.io.IOException) { throw Fail(HttpStatusCode.BadGateway, "Annuaire des radios indisponible") }
+        JSONArray(found.map { it.json() })
+    }
     on(HttpMethod.Get, "/api/moods") { JSONArray(moods.map { JSONObject().put("name", it.name).put("hue", it.hue).put("seeds", JSONArray(it.seeds)) }) }
 
     // --- Bibliothèque ---

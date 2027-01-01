@@ -7,6 +7,10 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.21',
+    changes: ['Radios en direct : depuis l\'accueil, cherche une station dans un annuaire mondial ou parcours les plus écoutées d\'un pays, écoute-la en continu et garde tes préférées',
+      'Tes stations sont communes au site et à l\'app Android, et se retrouvent dans le mode voiture, sous « Radios »',
+      'Le site ne propose que les stations que le navigateur peut lire ; l\'égaliseur ne s\'applique pas aux radios en direct'] },
   { version: '1.0.20',
     changes: ['« Garder hors-ligne » ne suit plus l\'app Android : ce que tu gardes dans l\'app reste dans l\'app, ce que tu gardes ici reste sur le site'] },
   { version: '1.0.19',

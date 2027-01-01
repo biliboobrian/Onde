@@ -3,6 +3,10 @@ export interface Track {
   likedAt: number; offline: boolean; playedAt: number; plays: number
 }
 export interface Playlist { id: number; name: string; offline: boolean; count: number; cover: string }
+/** Radio en direct : un flux continu, lu directement par le navigateur. `hls` : flux découpé en segments (m3u8). */
+export interface Station { id: string; name: string; url: string; logo: string; detail: string; hls: boolean }
+/** Les stations ont un identifiant « live:… » : ce ne sont pas des titres. */
+export const isStation = (id: string) => id.startsWith('live:')
 export interface Remote { url: string; name: string; author: string; cover: string }
 export interface User { id: number; name: string; admin: boolean }
 export interface Mood { name: string; hue: number; seeds: string[] }
@@ -39,6 +43,11 @@ export const q = encodeURIComponent
 export const audioUrl = (id: string) => `/api/audio?id=${q(id)}`
 /** Les pochettes passent par le serveur : elles se gardent hors ligne et leur couleur peut être lue. */
 export const coverUrl = (url: string | null | undefined) => (url ? `/api/cover?u=${q(url)}` : '')
+
+/** Les logos des stations viennent de partout : le navigateur les charge lui-même, s'ils sont en https. */
+export const logoUrl = (url: string | null | undefined) => (url?.startsWith('https://') ? url : '')
+/** Image d'un titre ou d'une station. */
+export const artUrl = (t: Track) => (isStation(t.id) ? logoUrl(t.cover) : coverUrl(t.cover))
 
 export function formatTime(seconds: number) {
   const s = Math.max(0, Math.floor(seconds))

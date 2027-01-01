@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import { coverUrl } from './lib/api'
+  import { coverUrl, isStation } from './lib/api'
   import { initCache, syncPinned } from './lib/cache.svelte'
   import { changesSince, updatedFrom } from './lib/changelog'
   import { go, ui } from './lib/nav.svelte'
@@ -20,6 +20,7 @@
   import Remote from './screens/Remote.svelte'
   import Search from './screens/Search.svelte'
   import Settings from './screens/Settings.svelte'
+  import Stations from './screens/Stations.svelte'
 
   const wide = new MediaQuery('(min-width: 900px)')
   const systemLight = new MediaQuery('(prefers-color-scheme: light)')
@@ -30,7 +31,7 @@
   const route = $derived(ui.route)
   const track = $derived(currentTrack())
   const tabs = [['accueil', 'Accueil', 'home'], ['recherche', 'Recherche', 'search'], ['bibliotheque', 'Bibliothèque', 'library']]
-  const tab = $derived(['playlist', 'bibliotheque'].includes(route.name) ? 'bibliotheque' : ['recherche', 'liste', 'artiste'].includes(route.name) ? 'recherche' : route.name)
+  const tab = $derived(['playlist', 'bibliotheque'].includes(route.name) ? 'bibliotheque' : ['recherche', 'liste', 'artiste'].includes(route.name) ? 'recherche' : route.name === 'radios' ? 'accueil' : route.name)
 
   onMount(async () => {
     await start()
@@ -54,9 +55,11 @@
     document.documentElement.classList.toggle('amoled', app.settings.amoled)
   })
   $effect(() => {
-    const cover = app.settings.coverColors ? track?.cover : undefined
+    // Le logo d'une station ne passe pas par le serveur : sa couleur ne peut pas être lue.
+    const cover = app.settings.coverColors && track && !isStation(track.id) ? track.cover : undefined
     const root = document.documentElement.style
-    if (!cover) { root.removeProperty('--h'); hue++; return }
+    // Sans suivi : lire « hue » ici relancerait cet effet sans fin.
+    if (!cover) { root.removeProperty('--h'); untrack(() => { hue++ }); return }
     const img = new Image()
     img.onload = () => {
       try {
@@ -127,6 +130,7 @@
       {:else if route.name === 'liste'}<Remote url={route.arg} />
       {:else if route.name === 'artiste'}<Artist name={route.arg} />
       {:else if route.name === 'reglages'}<Settings />
+      {:else if route.name === 'radios'}<Stations />
       {:else}<Home />{/if}
     </main>
     {#if track}

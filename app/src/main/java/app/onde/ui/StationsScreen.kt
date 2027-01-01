@@ -16,10 +16,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.onde.data.STATION_COUNTRIES
 import app.onde.data.Station
 import app.onde.data.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import java.text.Collator
 import java.util.Locale
 
 /** Radios en direct : les stations enregistrées, celles du pays, et la recherche dans l'annuaire. */
@@ -32,8 +34,14 @@ fun StationsScreen(onBack: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     val query = text.trim()
-    val country = remember { Locale.getDefault().country.ifEmpty { "FR" } }
-    val found by produceState<Load<List<Station>>>(Load.Pending, query, attempt) {
+    val chosen by app.settings.stationCountry.flow.collectAsStateWithLifecycle()
+    val here = remember { Locale.getDefault().country.takeIf { it.length == 2 } ?: "FR" }
+    val country = chosen.ifEmpty { here }
+    val countries = remember(country) {
+        val name = { code: String -> Locale("", code).getDisplayCountry(Locale.FRENCH) }
+        (STATION_COUNTRIES + here + country).distinct().sortedWith(compareBy(Collator.getInstance(Locale.FRENCH), name))
+    }
+    val found by produceState<Load<List<Station>>>(Load.Pending, query, country, attempt) {
         value = Load.Pending
         // Laisse finir la frappe avant d'interroger l'annuaire.
         if (query.isNotEmpty()) delay(400)
@@ -55,7 +63,12 @@ fun StationsScreen(onBack: () -> Unit) {
                 item { Label("Mes stations") }
                 items(saved, { "saved:" + it.id }) { row(it) }
             }
-            if (query.isEmpty()) item { Label("Les plus écoutées ici") }
+            if (query.isEmpty()) item {
+                Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 12.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Les plus écoutées", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Picker(countries, country, { Locale("", it).getDisplayCountry(Locale.FRENCH) }, description = "Choisir le pays") { app.settings.stationCountry.value = it }
+                }
+            }
             when (val f = found) {
                 Load.Pending -> item { Loading() }
                 is Load.Failed -> item { Message(OndeIcons.offline, "Annuaire indisponible", f.message, "Réessayer") { attempt++ } }

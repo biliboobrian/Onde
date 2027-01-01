@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.19
+
+- Radios en direct : choisis le pays des stations les plus écoutées parmi près de 90, au lieu du seul pays du téléphone
+- Les stations enregistrées sur le site se retrouvent dans l'app, et inversement
+
 ## 1.0.18
 
 - Radios en direct : depuis l'accueil, cherche une station dans un annuaire mondial, écoute-la en continu et garde tes préférées ; le lecteur affiche le titre diffusé quand la station l'annonce

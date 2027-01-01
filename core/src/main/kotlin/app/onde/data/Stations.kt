@@ -13,6 +13,9 @@ private const val PREFIX = "live:"
 
 /** Miroirs de l'annuaire, essayés dans l'ordre. */
 private val SERVERS = listOf("de1", "de2", "fi1")
+/** Pays proposés pour les stations les plus écoutées (codes à deux lettres) ; l'annuaire en couvre d'autres, par la recherche. */
+val STATION_COUNTRIES = ("FR BE CH LU MC CA US GB IE DE AT NL ES PT IT GR DK SE NO FI IS PL CZ SK HU RO BG HR RS SI BA UA RU EE LV LT TR IL LB " +
+    "MA DZ TN EG SN CI CM ML BF CD MG RE GP MQ HT ZA NG GH KE ET BR AR CL CO MX PE UY VE CU DO JM AU NZ JP KR CN TW HK IN PK ID TH VN PH SG MY AE SA IR").split(' ')
 private val FORMATS = setOf("hls", "m3u8", "aac", "aac+", "mp3", "ogg", "opus", "flac", "stream", "streaming")
 
 /** Une station de radio en direct : un flux continu, sans début ni fin. [hls] : flux découpé en segments (m3u8). */
@@ -35,22 +38,27 @@ fun isStation(id: String) = id.startsWith(PREFIX)
 
 /** Annuaire des radios en direct : radio-browser.info, un annuaire libre tenu par ses utilisateurs. */
 class Stations(private val http: OkHttpClient) {
-    suspend fun search(query: String) = list("name" to query.trim())
+    /**
+     * [secure] : seulement les flux en https, les seuls qu'une page en https peut lire. [hls] faux écarte les flux
+     * découpés en segments, que tous les navigateurs ne lisent pas.
+     */
+    suspend fun search(query: String, secure: Boolean = false, hls: Boolean = true) = list("name" to query.trim(), secure, hls)
 
     /** Stations les plus écoutées du pays [country] (code à deux lettres). */
-    suspend fun popular(country: String) = list("countrycode" to country.uppercase())
+    suspend fun popular(country: String, secure: Boolean = false, hls: Boolean = true) = list("countrycode" to country.uppercase(), secure, hls)
 
-    private suspend fun list(filter: Pair<String, String>): List<Station> = runInterruptible(Dispatchers.IO) {
+    private suspend fun list(filter: Pair<String, String>, secure: Boolean, hls: Boolean): List<Station> = runInterruptible(Dispatchers.IO) {
         var failure: IOException? = null
         for (server in SERVERS) {
-            try { return@runInterruptible read(server, filter) } catch (e: IOException) { failure = e }
+            try { return@runInterruptible read(server, filter, secure, hls) } catch (e: IOException) { failure = e }
         }
         throw failure!!
     }
 
-    private fun read(server: String, filter: Pair<String, String>): List<Station> {
+    private fun read(server: String, filter: Pair<String, String>, secure: Boolean, hls: Boolean): List<Station> {
         val url = "https://$server.api.radio-browser.info/json/stations/search".toHttpUrl().newBuilder()
             .addQueryParameter(filter.first, filter.second).addQueryParameter("hidebroken", "true")
+            .apply { if (secure) addQueryParameter("is_https", "true") }
             .addQueryParameter("order", "clickcount").addQueryParameter("reverse", "true").addQueryParameter("limit", "60").build()
         val text = http.newCall(Request.Builder().url(url).header("User-Agent", "Onde/1.0").build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("L'annuaire des radios a répondu ${r.code}")
@@ -62,6 +70,7 @@ class Stations(private val http: OkHttpClient) {
             val name = s.optString("name").trim()
             val stream = s.optString("url_resolved").ifEmpty { s.optString("url") }
             if (name.isEmpty() || s.optString("stationuuid").isEmpty()) return@mapNotNull null
+            if ((secure && !stream.startsWith("https://")) || (!hls && s.optInt("hls") == 1)) return@mapNotNull null
             // Les étiquettes décrivent le genre ; celles qui ne parlent que du format n'apprennent rien.
             val tags = s.optString("tags").split(',').map { it.trim() }.filter { it.isNotEmpty() && it.length <= 20 && it.lowercase() !in FORMATS }.take(2)
             val detail = (tags + s.optString("country").trim().removePrefix("The ")).filter { it.isNotEmpty() }.joinToString(" · ")

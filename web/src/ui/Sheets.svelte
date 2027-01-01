@@ -1,6 +1,6 @@
 <script lang="ts">
   import { micHelp, retryMicrophone } from '../lib/voice'
-  import { del, post, q, sourceName, type Track } from '../lib/api'
+  import { del, isStation, post, q, sourceName, type Track } from '../lib/api'
   import { changesSince } from '../lib/changelog'
   import { go, openArtist, quit, share, ui, type Sheet as SheetState } from '../lib/nav.svelte'
   import { EQ_BANDS, EQ_PRESETS, applyEq, block, enqueue, jumpTo, move, playNext, player, removeAt, setSleep, startRadio } from '../lib/player.svelte'
@@ -77,7 +77,7 @@
   async function toggleEq(on: boolean) { await saveSetting('equalizer', on); applyEq() }
 
   async function saveQueue(name: string) {
-    const r = await attempt(() => post<{ id: number }>('/api/playlists', { name, tracks: player.queue.map(e => e.track) }))
+    const r = await attempt(() => post<{ id: number }>('/api/playlists', { name, tracks: player.queue.map(e => e.track).filter(t => !isStation(t.id)) }))
     if (r) { toast('File enregistrée comme playlist'); changed() }
   }
   async function newPlaylist(tracks: Track[]) {

@@ -1,16 +1,18 @@
 import { SvelteSet } from 'svelte/reactivity'
-import { get, post, put, del, session, type Mood, type Playlist, type Track, type User } from './api'
+import { get, post, put, del, session, type Mood, type Playlist, type Station, type Track, type User } from './api'
 
 export interface Settings {
   youtube: boolean; soundcloud: boolean; audiomack: boolean; bandcamp: boolean; hearthis: boolean
   autoplay: boolean; crossfade: boolean; evenVolume: boolean; equalizer: boolean; eqGains: number[]
   theme: 'system' | 'dark' | 'light'; amoled: boolean; coverColors: boolean
   dailyMix: boolean; keepLikedOffline: boolean; offlineFallback: boolean; searches: string[]
+  /** Radios en direct enregistrées, communes au site et à l'app Android. */
+  stations: Station[]
 }
 const defaults: Settings = {
   youtube: true, soundcloud: true, audiomack: true, bandcamp: true, hearthis: true,
   autoplay: true, crossfade: true, evenVolume: true, equalizer: false, eqGains: [0, 0, 0, 0, 0],
-  theme: 'dark', amoled: false, coverColors: true, dailyMix: true, keepLikedOffline: false, offlineFallback: true, searches: [],
+  theme: 'dark', amoled: false, coverColors: true, dailyMix: true, keepLikedOffline: false, offlineFallback: true, searches: [], stations: [],
 }
 
 /** Réglages propres à cet appareil : la place disponible n'est pas la même partout. */
@@ -66,6 +68,7 @@ export async function loadState() {
   try {
     const s = await get<any>('/api/state')
     app.settings = { ...defaults, ...s.settings }
+    if (!Array.isArray(app.settings.stations)) app.settings.stations = []
     fill(app.liked, s.liked)
     fill(app.pinned, s.pinned)
     app.blocked = s.blocked
@@ -134,6 +137,20 @@ export async function unblock(key: string) { await attempt(() => del(`/api/block
 export function addSearch(query: string) {
   const list = [query, ...app.settings.searches.filter(s => s.toLowerCase() !== query.toLowerCase())].slice(0, 12)
   saveSetting('searches', list)
+}
+
+const MAX_STATIONS = 30
+/** Enregistre ou retire une radio en direct. */
+export function toggleStation(station: Station) {
+  const saved = app.settings.stations
+  if (saved.some(s => s.id === station.id)) {
+    saveSetting('stations', saved.filter(s => s.id !== station.id))
+    toast(`« ${station.name} » retirée de tes stations`)
+  } else if (saved.length >= MAX_STATIONS) toast(`${MAX_STATIONS} stations au plus : retires-en une d'abord`)
+  else {
+    saveSetting('stations', [...saved, station])
+    toast(`« ${station.name} » ajoutée à tes stations`)
+  }
 }
 
 export async function logout() {

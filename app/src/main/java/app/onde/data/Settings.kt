@@ -105,6 +105,9 @@ class Settings(context: Context) {
         runCatching { Station.list(JSONArray(prefs.getString("stations", "[]"))) }.getOrDefault(emptyList()))
         .share("stations", { JSONArray(it.map(Station::json)) }) { json -> Station.list(json.getJSONArray("stations")).take(MAX_STATIONS) }
 
+    /** Pays des stations proposées (code à deux lettres) ; vide : celui de l'appareil. Propre à l'appareil. */
+    val stationCountry = Pref<String>(prefs, { putString("stationCountry", it) }, prefs.getString("stationCountry", "")!!)
+
     /** Enregistre ou retire [station]. Faux si la liste est pleine. */
     fun toggleStation(station: Station): Boolean {
         val saved = stations.value

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { get, type Track } from '../lib/api'
   import { go, openPlayer, playFrom, playPlaylist, ui } from '../lib/nav.svelte'
-  import { player, radioForStyle } from '../lib/player.svelte'
+  import { player, playStation, radioForStyle } from '../lib/player.svelte'
   import { install, installApp } from '../lib/install.svelte'
   import { app } from '../lib/store.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -51,6 +51,12 @@
     <span class="grow"><span style="display: block; font-weight: 700">{app.preparing ? 'Trajet en préparation…' : 'Préparer un trajet'}</span>
       <span class="muted small">Une playlist de la durée de la route, gardée hors-ligne</span></span>
   </button>
+  {#if app.online && app.settings.stations.length === 0}
+    <button class="card" onclick={() => go('radios')}>
+      <Icon name="radio" size={32} />
+      <span class="grow"><span style="display: block; font-weight: 700">Radios en direct</span><span class="muted small">Les stations du monde entier, en continu</span></span>
+    </button>
+  {/if}
 
   {#if data === null}
     {#if error}<div class="message"><p>{error}</p></div>{:else}<span class="spinner center" style="display: block"></span>{/if}
@@ -86,6 +92,13 @@
         {#each data.liked as t, i (t.id)}<Media cover={t.cover} title={t.title} subtitle={t.artist} onclick={() => playFrom(data!.liked, i)} />{/each}
       </div>
     {/if}
+  {/if}
+
+  {#if app.online && app.settings.stations.length > 0}
+    <div class="section"><h2 class="grow">Radios en direct</h2><button class="btn text" onclick={() => go('radios')}>Chercher</button></div>
+    <div class="shelf">
+      {#each app.settings.stations as s (s.id)}<Media cover={s.logo} title={s.name} subtitle={s.detail} icon="radio" direct onclick={() => playStation(s)} />{/each}
+    </div>
   {/if}
 
   {#if app.moods.length > 0 && app.online}

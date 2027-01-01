@@ -3,8 +3,8 @@
   import { cached } from '../lib/cache.svelte'
   import { standalone } from '../lib/install.svelte'
   import { playPlaylist, ui } from '../lib/nav.svelte'
-  import { currentTrack, next, play, player, previous, radioForQuery, radioForStyle, seek, toggle } from '../lib/player.svelte'
-  import { app, attempt, toast, toggleLike } from '../lib/store.svelte'
+  import { currentStation, currentTrack, next, play, player, playStation, previous, radioForQuery, radioForStyle, seek, toggle } from '../lib/player.svelte'
+  import { app, attempt, toast, toggleLike, toggleStation } from '../lib/store.svelte'
   import { dictate, voiceAvailable } from '../lib/voice'
   import Cover from '../ui/Cover.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -17,10 +17,14 @@
   let listHeight = $state(0)
   let listening = $state(false)
   const t = $derived(currentTrack())
+  const station = $derived(currentStation())
+  const liked = $derived(station ? app.settings.stations.some(s => s.id === station.id) : !!t && app.liked.has(t.id))
   let dragging = $state<number | null>(null)
   const position = $derived(dragging ?? player.position)
   const rows = $derived(page === 'playlists' ? app.playlists.filter(p => p.id !== app.mixId && p.count > 0).map(p => ({ label: p.name, detail: `${p.count} titres`, run: () => playPlaylist(p.id, true) }))
-    : app.moods.map(m => ({ label: m.name, detail: 'Radio', run: () => radioForStyle(m.name, m.seeds) })))
+    // Les stations en direct enregistrées passent devant les radios par style.
+    : [...app.settings.stations.map(s => ({ label: s.name, detail: 'En direct', run: () => playStation(s) })),
+      ...app.moods.map(m => ({ label: m.name, detail: 'Radio', run: () => radioForStyle(m.name, m.seeds) }))])
   // Une colonne par tranche de 280 px, une ligne par tranche de 80 px (12 px d'écart) : un téléphone couché en a deux de quatre.
   const columns = $derived(Math.max(1, Math.floor((listWidth + 12) / 292)))
   const lines = $derived(Math.max(1, Math.floor((listHeight + 12) / 92)))
@@ -66,7 +70,7 @@
       <h1 class="grow">Mode voiture</h1>
     {:else}
       <button class="big-btn" aria-label="Accueil du mode voiture" onclick={() => open('home')}><Icon name="apps" size={32} /></button>
-      <h1 class="grow ellipsis">{page === 'playing' ? (player.radio ?? 'Lecture') : page === 'playlists' ? 'Playlists' : 'Radios'}</h1>
+      <h1 class="grow ellipsis">{page === 'playing' ? (station ? 'Radio en direct' : player.radio ?? 'Lecture') : page === 'playlists' ? 'Playlists' : 'Radios'}</h1>
     {/if}
     {#if t && page !== 'playing'}<button class="big-btn lit" aria-label="Lecture en cours" onclick={() => open('playing')}><Icon name="bars" size={32} /></button>{/if}
   </div>
@@ -85,12 +89,15 @@
   {:else if page === 'playing'}
     {#if t}
       <div class="now">
-        <div class="art"><Cover src={t.cover} /></div>
+        <div class="art"><Cover src={t.cover} direct={!!station} icon={station ? 'radio' : 'note'} /></div>
         <div class="side">
           <div>
             <p class="two-lines" style="font-size: 30px; font-weight: 700">{t.title}</p>
             <p class="muted ellipsis" style="font-size: 22px">{t.artist}</p>
           </div>
+          {#if station}
+            <p class="muted" style="font-size: 22px">{player.loading ? 'Connexion…' : player.playing ? 'En direct' : 'En pause'}</p>
+          {:else}
           <div>
             <input class="seek" type="range" aria-label="Position dans le titre" min="0" max={Math.max(1, player.duration)} step="1" value={position}
               style="--fill: {(position / Math.max(1, player.duration)) * 100}%"
@@ -100,13 +107,14 @@
               <span>{formatTime(position)}</span><span>{formatTime(player.duration)}</span>
             </div>
           </div>
+          {/if}
           <div class="row controls" style="justify-content: space-between">
-            <button class="big-btn" aria-label="Titre précédent" onclick={previous}><Icon name="previous" size={52} /></button>
+            <button class="big-btn" aria-label="Titre précédent" disabled={!!station} onclick={previous}><Icon name="previous" size={52} /></button>
             <button class="big-btn play" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>
               {#if player.loading}<span class="spinner"></span>{:else}<Icon name={player.playing ? 'pause' : 'play'} size={60} />{/if}</button>
-            <button class="big-btn" aria-label="Titre suivant" onclick={next}><Icon name="next" size={52} /></button>
-            <button class="big-btn" aria-label="Favori" aria-pressed={app.liked.has(t.id)} style:color={app.liked.has(t.id) ? 'var(--primary)' : null} onclick={() => toggleLike(t)}>
-              <Icon name="heart" size={40} filled={app.liked.has(t.id)} /></button>
+            <button class="big-btn" aria-label="Titre suivant" disabled={!!station} onclick={next}><Icon name="next" size={52} /></button>
+            <button class="big-btn" aria-label={station ? 'Garder cette station' : 'Favori'} aria-pressed={liked} style:color={liked ? 'var(--primary)' : null} onclick={() => (station ? toggleStation(station) : toggleLike(t))}>
+              <Icon name="heart" size={40} filled={liked} /></button>
           </div>
         </div>
       </div>
@@ -117,7 +125,7 @@
     <div class="browse">
       <div class="list" bind:clientWidth={listWidth} bind:clientHeight={listHeight}
         style="grid-template-columns: repeat({columns}, minmax(0, 1fr)); grid-template-rows: repeat({lines}, minmax(0, 1fr))">
-        {#each rows.slice(current * perPage, (current + 1) * perPage) as r (r.label)}
+        {#each rows.slice(current * perPage, (current + 1) * perPage) as r (r.detail + r.label)}
           <button class="line" disabled={player.radioLoading} onclick={() => start(r.run)}>
             <span class="ellipsis">{r.label}</span><span class="muted detail">{r.detail}</span></button>
         {:else}

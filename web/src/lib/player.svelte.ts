@@ -1,4 +1,4 @@
-import { audioUrl, coverUrl, get, post, type Track } from './api'
+import { artUrl, audioUrl, get, isStation, post, type Station, type Track } from './api'
 import { cached, prefetch, setCurrent, touch } from './cache.svelte'
 import { app, attempt, device, loadState, toast } from './store.svelte'
 
@@ -20,9 +20,16 @@ export const player = $state({
   radio: null as string | null,
   radioLoading: false,
   sleep: null as Sleep,
+  /** Radio en direct lancée en dernier : elle occupe une entrée de la file, voir currentStation. */
+  station: null as Station | null,
 })
 
 export const currentTrack = (): Track | undefined => player.queue[player.index]?.track
+/** La radio en direct en cours, s'il y en a une : un flux sans début ni fin, ni position ni titre suivant. */
+export const currentStation = (): Station | null => {
+  const s = player.station
+  return s && currentTrack()?.id === s.id ? s : null
+}
 
 const FADE = 6
 export const EQ_BANDS = [60, 230, 910, 3600, 14000]
@@ -62,6 +69,49 @@ let fading: { next: number; previous: number; fromLevel: number } | null = null
 let relayBlocked = false
 document.addEventListener('visibilitychange', () => { if (!document.hidden && relayBlocked) relayBlocked = fadeBlocked = false })
 let saveTimer = 0
+
+// --- Radios en direct ---
+// Un lecteur à part : l'égaliseur rend muet un flux venu d'un autre site, et ce lecteur n'y est jamais relié.
+const live = new Audio()
+live.preload = 'none'
+let liveErrors = 0
+/** Une page en https ne peut lire que des flux en https. */
+export const secureOnly = location.protocol === 'https:'
+/** Ce navigateur lit-il les flux découpés en segments (m3u8) ? */
+export const hlsOk = live.canPlayType('application/vnd.apple.mpegurl') !== ''
+function stopLive() {
+  if (!live.getAttribute('src')) return
+  live.pause()
+  live.removeAttribute('src')
+  live.load()
+}
+function startLive(station: Station) {
+  live.src = station.url
+  live.play().catch(e => {
+    if (e?.name !== 'NotAllowedError' || currentStation()?.id !== station.id) return
+    player.loading = false
+    player.playing = false
+  })
+}
+function liveFailed() {
+  const s = currentStation()
+  if (!s || !live.getAttribute('src')) return
+  // Un flux qui décroche se reprend de lui-même, trois fois au plus.
+  if (app.online && ++liveErrors <= 3) {
+    player.loading = true
+    setTimeout(() => { if (currentStation()?.id === s.id && live.getAttribute('src')) startLive(s) }, 2000)
+    return
+  }
+  stopLive()
+  player.loading = false
+  player.playing = false
+  toast(app.online ? `« ${s.name} » ne répond pas` : 'Pas de réseau : la radio en direct s\'arrête')
+}
+live.addEventListener('playing', () => { if (currentStation()) { player.loading = false; player.playing = true; liveErrors = 0 } })
+live.addEventListener('waiting', () => { if (currentStation()) player.loading = true })
+live.addEventListener('pause', () => { if (currentStation() && live.getAttribute('src')) player.playing = false })
+live.addEventListener('error', liveFailed)
+live.addEventListener('ended', liveFailed)
 
 // --- Déblocage du second lecteur ---
 // Sur mobile, un lecteur ne peut démarrer seul que s'il a déjà été lancé par un geste : sans cela, le fondu
@@ -186,6 +236,19 @@ function load(index: number, autoplay = true, at = 0) {
   listened = 0
   marked = false
   waitingForMore = false
+  const station = currentStation()
+  if (station) {
+    dropPreload()
+    for (const a of els) { a.pause(); a.removeAttribute('src') }
+    stopLive()
+    player.position = 0
+    player.duration = 0
+    player.loading = autoplay
+    player.playing = false
+    if (autoplay) startLive(station)
+    return trackChanged()
+  }
+  stopLive()
   if (autoplay && at === 0 && preloaded === entry.uid && !els[1 - active].error) return handoff(index)
   dropPreload()
   const a = el()
@@ -273,17 +336,20 @@ function startFade(next: number) {
 
 function trackChanged() {
   const t = currentTrack()
-  setCurrent(t?.id ?? null)
-  if (t) measure(t.id)
+  const station = currentStation()
+  setCurrent(t && !station ? t.id : null)
+  if (t && !station) measure(t.id)
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = t
-      ? new MediaMetadata({ title: t.title, artist: t.artist, artwork: t.cover ? [{ src: coverUrl(t.cover), sizes: '512x512' }] : [] })
+      ? new MediaMetadata({ title: t.title, artist: t.artist, artwork: artUrl(t) ? [{ src: artUrl(t), sizes: '512x512' }] : [] })
       : null
   }
   queueChanged()
 }
 
 function queueChanged() {
+  // Une radio en direct ne se précharge pas, ne se prolonge pas et ne remplace pas la file gardée pour la prochaine visite.
+  if (currentStation()) return
   // Le titre en cours puis les suivants : tout ce qui va jouer se garde sur l'appareil. Les titres longs (sets,
   // albums entiers) pèsent des dizaines de Mo : ils ne sont pas préchargés, seul celui qui est lu est gardé.
   const ahead = player.queue.slice(player.index, player.index + 1 + device.prefetchCount)
@@ -295,7 +361,7 @@ function queueChanged() {
 
 /** Prolonge la file avec des titres similaires au dernier, pour une radio ou quand la lecture automatique est active. */
 async function extend() {
-  if (extending || player.queue.length === 0 || !app.online) return
+  if (extending || player.queue.length === 0 || !app.online || currentStation()) return
   if (player.radio === null && !app.settings.autoplay) return
   if (player.queue.length - player.index > 3) return
   extending = true
@@ -382,6 +448,20 @@ function shuffle<T>(list: T[]): T[] {
   return a
 }
 
+/** Lance une radio en direct : elle remplace la file, comme dans l'app Android. */
+export function playStation(station: Station) {
+  if (secureOnly && !station.url.startsWith('https://')) return toast(`« ${station.name} » n'a pas de flux sécurisé : le site ne peut pas la lire, l'app Android le peut`)
+  if (station.hls && !hlsOk) return toast(`Ce navigateur ne sait pas lire le flux de « ${station.name} »`)
+  if (currentStation()?.id === station.id) { if (!player.playing && !player.loading) toggle(); return }
+  liveErrors = 0
+  original = null
+  player.shuffled = false
+  player.radio = null
+  player.station = station
+  player.queue = [{ uid: ++uid, track: { id: station.id, title: station.name, artist: station.detail, duration: 0, cover: station.logo, key: station.id, likedAt: 0, offline: false, playedAt: 0, plays: 0 } }]
+  load(0)
+}
+
 export function play(tracks: Track[], start = 0, options: { radio?: string | null; shuffle?: boolean } = {}) {
   if (tracks.length === 0) return
   let list = entries(tracks)
@@ -440,6 +520,11 @@ export function enqueue(tracks: Track[]) {
 export function toggle() {
   if (!currentTrack()) return
   stopFade()
+  if (currentStation()) {
+    // Une radio mise en pause reprend au direct, pas là où elle s'était arrêtée.
+    if (live.getAttribute('src')) { stopLive(); player.playing = false; player.loading = false } else load(player.index)
+    return
+  }
   const a = el()
   if (!a.paused) return a.pause()
   if (app.settings.equalizer) applyEq()
@@ -452,6 +537,7 @@ export function toggle() {
 export function next() { const n = nextIndex(); if (n !== null) load(n) }
 export function previous() { if (player.position > 3 || player.index === 0) seek(0); else load(player.index - 1) }
 export function seek(seconds: number) {
+  if (currentStation()) return
   stopFade()
   player.position = seconds
   if (el().getAttribute('src')) el().currentTime = seconds
@@ -483,6 +569,7 @@ export function removeAt(index: number) {
 function stop() {
   stopFade()
   dropPreload()
+  stopLive()
   el().pause()
   el().removeAttribute('src')
   player.playing = false
@@ -522,7 +609,7 @@ export async function block(track: Track, artist: boolean) {
 export function setSleep(sleep: Sleep) {
   clearTimeout(sleepTimer)
   player.sleep = sleep
-  if (sleep && sleep !== 'end') sleepTimer = window.setTimeout(() => { stopFade(); el().pause(); player.sleep = null }, Math.max(0, sleep.at - Date.now()))
+  if (sleep && sleep !== 'end') sleepTimer = window.setTimeout(() => { stopFade(); el().pause(); if (currentStation()) { stopLive(); player.playing = false; player.loading = false } player.sleep = null }, Math.max(0, sleep.at - Date.now()))
 }
 
 // --- File gardée d'une visite à l'autre ---
@@ -530,8 +617,11 @@ function save() {
   if (saveTimer) return
   saveTimer = window.setTimeout(() => {
     saveTimer = 0
+    if (currentStation()) return
     try {
-      localStorage.setItem('queue', JSON.stringify({ tracks: player.queue.map(e => e.track), index: player.index, position: player.position, radio: player.radio }))
+      // Une station restée dans la file ne se garde pas : son flux ne se retrouverait pas à la prochaine visite.
+      const kept = player.queue.filter(e => !isStation(e.track.id))
+      localStorage.setItem('queue', JSON.stringify({ tracks: kept.map(e => e.track), index: Math.max(0, kept.indexOf(player.queue[player.index])), position: player.position, radio: player.radio }))
     } catch { /* stockage plein : sans gravité */ }
   }, 1000)
 }
