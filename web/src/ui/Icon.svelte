@@ -44,6 +44,8 @@
     apps: 'M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z',
     sparkle: 'M10 4l1.8 4.2L16 10l-4.2 1.8L10 16l-1.8-4.2L4 10l4.2-1.8zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z',
     bars: 'M6 10v10M12 4v16M18 13v7',
+    volume: 'M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10',
+    mute: 'M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM16 9.5l5 5M21 9.5l-5 5',
   }
   const fills: Record<string, string> = {
     play: 'M8 5v14l11-7z',

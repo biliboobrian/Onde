@@ -2,8 +2,8 @@
   import { formatTime, sourceName } from '../lib/api'
   import { cached } from '../lib/cache.svelte'
   import { closePlayer, openArtist, ui } from '../lib/nav.svelte'
-  import { currentStation, currentTrack, cycleRepeat, next, player, previous, seek, startRadio, toggle, toggleShuffle } from '../lib/player.svelte'
-  import { app, toggleLike, toggleStation } from '../lib/store.svelte'
+  import { currentStation, currentTrack, cycleRepeat, next, player, previous, seek, setVolume, startRadio, toggle, toggleShuffle } from '../lib/player.svelte'
+  import { app, device, toggleLike, toggleStation } from '../lib/store.svelte'
   import Cover from './Cover.svelte'
   import Icon from './Icon.svelte'
 
@@ -14,6 +14,9 @@
   const station = $derived(currentStation())
   const liked = $derived(station ? app.settings.stations.some(s => s.id === station.id) : !!t && app.liked.has(t.id))
   let dragging = $state<number | null>(null)
+  /** Volume à retrouver quand le son est rétabli après l'avoir coupé. */
+  let before = 1
+  const mute = () => { if (device.volume > 0) { before = device.volume; setVolume(0) } else setVolume(before || 1) }
   const position = $derived(dragging ?? player.position)
   const upcoming = $derived(player.queue[player.index + 1]?.track)
 </script>
@@ -68,6 +71,14 @@
       <button class="icon-btn" aria-label="Répétition" aria-pressed={player.repeat > 0} class:lit={player.repeat > 0} disabled={!!station} onclick={cycleRepeat}><Icon name={player.repeat === 2 ? 'repeatOne' : 'repeat'} /></button>
     </div>
 
+    <!-- Sur ordinateur seulement : un téléphone a ses boutons de volume. -->
+    <div class="row volume">
+      <button class="icon-btn" aria-label={device.volume > 0 ? 'Couper le son' : 'Rétablir le son'} onclick={mute}><Icon name={device.volume > 0 ? 'volume' : 'mute'} /></button>
+      <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={device.volume} style="--fill: {device.volume * 100}%"
+        oninput={e => setVolume(Number(e.currentTarget.value))} />
+      <span class="muted small" style="width: 40px; text-align: right">{Math.round(device.volume * 100)} %</span>
+    </div>
+
     <div class="row controls">
       <button class="icon-btn" aria-label="Minuteur de sommeil" class:lit={player.sleep !== null} onclick={() => { ui.sheet = { kind: 'sleep' } }}><Icon name="timer" /></button>
       <button class="icon-btn" aria-label="Égaliseur" class:lit={app.settings.equalizer && !station} disabled={!!station} onclick={() => { ui.sheet = { kind: 'eq' } }}><Icon name="eq" /></button>
@@ -98,6 +109,8 @@
   .play { width: 72px; height: 72px; }
   .big { width: 56px; height: 56px; }
   .lit { color: var(--primary); background: var(--container); }
+  .volume { display: none; gap: 4px; margin-left: -10px; }
+  @media (hover: hover) and (pointer: fine) { .volume { display: flex; } }
   .live { justify-content: center; gap: 8px; min-height: 44px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
   .dot.on { background: var(--primary); }

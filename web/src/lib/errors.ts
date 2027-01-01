@@ -69,7 +69,7 @@ function device() {
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur'
   const version = ua.match(/(?:Edg|Firefox|Chrome|Version)\/(\d+)/)?.[1] ?? ''
   const system = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : ''
-  const installed = matchMedia('(display-mode: standalone)').matches ? 'app installée' : ''
+  const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches ? 'app installée' : ''
   return [`${browser} ${version}`.trim(), system, installed].filter(Boolean).join(' · ')
 }
 

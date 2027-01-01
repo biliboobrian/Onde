@@ -22,10 +22,12 @@ export const device = $state({
   prefetchCount: Number(localStorage.getItem('prefetchCount') ?? 5),
   /** Faux : plus rien ne s'enregistre sur cet appareil. Se change par setStorage, dans cache.svelte.ts. */
   storage: localStorage.getItem('storage') !== '0',
+  /** Volume du lecteur sur cet appareil, de 0 à 1. */
+  volume: Math.min(1, Math.max(0, Number(localStorage.getItem('volume') ?? 1) || 0)),
 })
 // Les choix 10 et 20 n'existent plus : les appareils qui les avaient passent à 5.
 if (device.prefetchCount > 5) { device.prefetchCount = 5; localStorage.setItem('prefetchCount', '5') }
-export function setDevice(key: 'cacheLimitMb' | 'prefetchCount', value: number) { device[key] = value; localStorage.setItem(key, String(value)) }
+export function setDevice(key: 'cacheLimitMb' | 'prefetchCount' | 'volume', value: number) { device[key] = value; localStorage.setItem(key, String(value)) }
 
 export const app = $state({
   /** undefined tant que le serveur n'a pas répondu, null si personne n'est connecté. */

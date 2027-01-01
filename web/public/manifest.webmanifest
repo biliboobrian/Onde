@@ -4,7 +4,8 @@
   "description": "Lecteur de musique",
   "lang": "fr",
   "start_url": "/",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "background_color": "#0f0d15",
   "theme_color": "#0f0d15",
   "icons": [

@@ -44,7 +44,8 @@
 
   // Application installée : le mode voiture prend tout l'écran, barres du système comprises.
   $effect(() => {
-    if (!standalone) return
+    // Installée en plein écran (le cas depuis la 1.0.24), il n'y a rien à demander.
+    if (!standalone || matchMedia('(display-mode: fullscreen)').matches) return
     document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
     return () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) }
   })

@@ -1,7 +1,7 @@
 import { artUrl, audioUrl, get, isStation, post, type Station, type Track } from './api'
 import { report } from './errors'
 import { cached, prefetch, setCurrent, touch } from './cache.svelte'
-import { app, attempt, device, loadState, toast } from './store.svelte'
+import { app, attempt, device, loadState, setDevice, toast } from './store.svelte'
 
 export interface Entry { uid: number; track: Track }
 /** Minuteur de sommeil : une heure d'arrêt, ou la fin du titre en cours. */
@@ -88,6 +88,7 @@ function stopLive() {
 }
 function startLive(station: Station) {
   live.src = station.url
+  live.volume = device.volume
   live.play().catch(e => {
     if (e?.name !== 'NotAllowedError' || currentStation()?.id !== station.id) return
     report('autorisation', 'Lecture refusée par le navigateur', `Radio en direct · ${station.name}`)
@@ -165,8 +166,16 @@ const MEDIA_ERRORS: Record<number, string> = { 1: 'chargement abandonné', 2: 'r
 const lufs = new Map<string, number | null>()
 /** Même règle que l'app Android : tous les titres ramenés à -16 LUFS, sans jamais amplifier. */
 function level(id: string) {
-  if (!app.settings.evenVolume) return 1
-  return Math.min(1, Math.max(0.1, 10 ** ((-16 - (lufs.get(id) ?? -10)) / 20)))
+  if (!app.settings.evenVolume) return device.volume
+  return device.volume * Math.min(1, Math.max(0.1, 10 ** ((-16 - (lufs.get(id) ?? -10)) / 20)))
+}
+/** Règle le volume du lecteur sur cet appareil, de 0 à 1 ; il s'ajoute au volume homogène. */
+export function setVolume(value: number) {
+  setDevice('volume', Math.min(1, Math.max(0, value)))
+  live.volume = device.volume
+  const t = currentTrack()
+  // Pendant un fondu, les deux lecteurs suivent déjà le volume pas à pas.
+  if (t && fade === null && !currentStation()) el().volume = level(t.id)
 }
 async function measure(id: string, again = true) {
   if (typeof lufs.get(id) === 'number') return
