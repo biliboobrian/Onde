@@ -4,6 +4,7 @@
   import { coverUrl, isStation } from './lib/api'
   import { initCache, syncPinned } from './lib/cache.svelte'
   import { changesSince, updatedFrom } from './lib/changelog'
+  import { watchDrag } from './lib/drag'
   import { go, ui } from './lib/nav.svelte'
   import { applyEq, currentTrack, restore, toggle } from './lib/player.svelte'
   import { app, start } from './lib/store.svelte'
@@ -34,6 +35,7 @@
   const tab = $derived(['playlist', 'bibliotheque'].includes(route.name) ? 'bibliotheque' : ['recherche', 'liste', 'artiste'].includes(route.name) ? 'recherche' : route.name === 'radios' ? 'accueil' : route.name)
 
   onMount(async () => {
+    watchDrag()
     await start()
     if (!app.user) return
     await initCache()

@@ -7,6 +7,8 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.25',
+    changes: ['Sur ordinateur, les rangées horizontales (écoutés récemment, albums, onglets) se font défiler en les tirant à la souris, comme au doigt'] },
   { version: '1.0.24',
     changes: ['Sur ordinateur, le lecteur a un réglage du volume, avec un bouton pour couper le son ; il est retenu par appareil et vaut aussi pour les radios en direct',
       'Application installée : elle s\'ouvre en plein écran sur tous les écrans, plus seulement en mode voiture (il peut falloir la réinstaller pour que le téléphone prenne le changement)'] },
