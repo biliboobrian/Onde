@@ -13,7 +13,7 @@
       <span style="width: 48px; display: flex"><Cover src={t.cover} direct={!!station} icon={station ? 'radio' : 'note'} /></span>
       <span class="grow">
         <span class="ellipsis" style="display: block; font-weight: 600">{t.title}</span>
-        <span class="muted small ellipsis" style="display: block">{station ? (t.artist ? `En direct · ${t.artist}` : 'En direct') : t.artist}</span>
+        <span class="muted small ellipsis" style="display: block">{station ? player.liveTitle ?? (t.artist ? `En direct · ${t.artist}` : 'En direct') : t.artist}</span>
       </span>
     </button>
     <button class="icon-btn" aria-label={player.playing ? 'Pause' : 'Lecture'} onclick={toggle}>

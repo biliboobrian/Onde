@@ -45,6 +45,7 @@ class Onde(val data: File, cacheLimitMb: Long, setupToken: String?, audioDir: Fi
     val bandcamp = Bandcamp(http)
     val hearthis = Hearthis(http)
     val stations = app.onde.data.Stations(http)
+    val nowPlaying = NowPlaying(http)
     val imports = Imports(http, youtube, soundcloud, audiomack, bandcamp, hearthis)
     /** Taille que le cache audio ne dépasse pas, en octets : celle que l'administrateur a réglée, sinon celle du lancement. */
     @Volatile var cacheLimit = (meta("cacheLimitMb")?.toLongOrNull() ?: cacheLimitMb) * 1024 * 1024

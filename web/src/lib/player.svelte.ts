@@ -1,4 +1,4 @@
-import { artUrl, audioUrl, get, isStation, post, type Station, type Track } from './api'
+import { artUrl, audioUrl, get, isStation, post, q, type Station, type Track } from './api'
 import { report } from './errors'
 import { cached, prefetch, setCurrent, touch } from './cache.svelte'
 import { app, attempt, device, loadState, setDevice, toast } from './store.svelte'
@@ -23,6 +23,8 @@ export const player = $state({
   sleep: null as Sleep,
   /** Radio en direct lancée en dernier : elle occupe une entrée de la file, voir currentStation. */
   station: null as Station | null,
+  /** Titre que la radio en direct annonce diffuser, quand elle le dit. */
+  liveTitle: null as string | null,
 })
 
 export const currentTrack = (): Track | undefined => player.queue[player.index]?.track
@@ -85,8 +87,31 @@ function stopLive() {
   live.pause()
   live.removeAttribute('src')
   live.load()
+  clearInterval(titleTimer)
+  titleFor = ''
+  setLiveTitle(null)
+}
+// Le navigateur ne voit pas le titre annoncé dans le flux : le serveur le lit, on le lui redemande de temps en temps.
+let titleFor = ''
+let titleTimer = 0
+function setLiveTitle(title: string | null) {
+  if (player.liveTitle === title) return
+  player.liveTitle = title
+  announce()
+}
+async function refreshTitle() {
+  const s = currentStation()
+  // Un flux découpé en segments n'annonce pas ses titres de cette façon.
+  if (!s || s.hls || !player.playing || !app.online) return
+  try {
+    const r = await fetch(`/api/stations/now?url=${q(s.url)}&name=${q(s.name)}`)
+    if (r.ok && currentStation()?.id === s.id) setLiveTitle((await r.json()).title || null)
+  } catch { /* pas de titre cette fois : le prochain passage réessaiera */ }
 }
 function startLive(station: Station) {
+  if (titleFor !== station.id) { titleFor = station.id; setLiveTitle(null) }
+  clearInterval(titleTimer)
+  titleTimer = window.setInterval(refreshTitle, 25_000)
   live.src = station.url
   live.volume = device.volume
   live.play().catch(e => {
@@ -111,7 +136,7 @@ function liveFailed() {
   report(app.online ? 'son' : 'connexion', app.online ? 'Radio en direct injoignable' : 'Radio en direct interrompue : plus de réseau', `${s.name} · ${s.url.split('/')[2] ?? ''}${s.hls ? ' · flux découpé' : ''}`)
   toast(app.online ? `« ${s.name} » ne répond pas` : 'Pas de réseau : la radio en direct s\'arrête')
 }
-live.addEventListener('playing', () => { if (currentStation()) { player.loading = false; player.playing = true; liveErrors = 0 } })
+live.addEventListener('playing', () => { if (currentStation()) { player.loading = false; player.playing = true; liveErrors = 0; refreshTitle() } })
 live.addEventListener('waiting', () => { if (currentStation()) player.loading = true })
 live.addEventListener('pause', () => { if (currentStation() && live.getAttribute('src')) player.playing = false })
 live.addEventListener('error', liveFailed)
@@ -355,16 +380,22 @@ function startFade(next: number) {
   trackChanged()
 }
 
+/** Ce que l'écran verrouillé et les commandes du système affichent ; pour une radio, le titre qu'elle annonce. */
+function announce() {
+  if (!('mediaSession' in navigator)) return
+  const t = currentTrack()
+  const title = currentStation() ? player.liveTitle : null
+  navigator.mediaSession.metadata = t
+    ? new MediaMetadata({ title: title ?? t.title, artist: title ? t.title : t.artist, artwork: artUrl(t) ? [{ src: artUrl(t), sizes: '512x512' }] : [] })
+    : null
+}
+
 function trackChanged() {
   const t = currentTrack()
   const station = currentStation()
   setCurrent(t && !station ? t.id : null)
   if (t && !station) measure(t.id)
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = t
-      ? new MediaMetadata({ title: t.title, artist: t.artist, artwork: artUrl(t) ? [{ src: artUrl(t), sizes: '512x512' }] : [] })
-      : null
-  }
+  announce()
   queueChanged()
 }
 

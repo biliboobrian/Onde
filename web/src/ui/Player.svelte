@@ -35,7 +35,7 @@
     <div class="row">
       <span class="grow">
         <span class="title two-lines">{t.title}</span>
-        {#if station}<span class="muted ellipsis" style="display: block">{t.artist}</span>
+        {#if station}<span class="muted ellipsis" style="display: block">{player.liveTitle ?? t.artist}</span>
         {:else}<button class="muted ellipsis" style="display: block; max-width: 100%" onclick={() => openArtist(t.artist)}>{t.artist}</button>{/if}
       </span>
       <button class="icon-btn" aria-label={station ? (liked ? 'Retirer de mes stations' : 'Ajouter à mes stations') : liked ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={liked}

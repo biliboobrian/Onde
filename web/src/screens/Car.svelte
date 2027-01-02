@@ -94,7 +94,7 @@
         <div class="side">
           <div>
             <p class="two-lines" style="font-size: 30px; font-weight: 700">{t.title}</p>
-            <p class="muted ellipsis" style="font-size: 22px">{t.artist}</p>
+            <p class="muted ellipsis" style="font-size: 22px">{station ? player.liveTitle ?? t.artist : t.artist}</p>
           </div>
           {#if station}
             <p class="muted" style="font-size: 22px">{player.loading ? 'Connexion…' : player.playing ? 'En direct' : 'En pause'}</p>

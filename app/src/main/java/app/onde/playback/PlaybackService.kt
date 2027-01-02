@@ -37,6 +37,7 @@ import app.onde.data.RateLimitedException
 import app.onde.data.Settings
 import app.onde.data.isStation
 import app.onde.data.key
+import app.onde.data.liveTitle
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -190,8 +191,9 @@ class PlaybackService : MediaLibraryService() {
 
         /** Titre que la station annonce dans son flux. */
         override fun onMetadata(metadata: Metadata) {
-            if (player.currentMediaItem?.isStation != true) return
-            for (i in 0 until metadata.length()) (metadata[i] as? IcyInfo)?.title?.trim()?.takeIf { it.isNotEmpty() }?.let { app.liveTitle.value = it }
+            val item = player.currentMediaItem?.takeIf { it.isStation } ?: return
+            // Une annonce vide, ou qui ne fait que répéter le nom de la station, n'est pas un titre.
+            for (i in 0 until metadata.length()) (metadata[i] as? IcyInfo)?.title?.let { app.liveTitle.value = liveTitle(it, item.mediaMetadata.title?.toString().orEmpty()) }
         }
     }
 

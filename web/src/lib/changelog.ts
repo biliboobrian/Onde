@@ -7,6 +7,8 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.27',
+    changes: ['Radios en direct : le titre que la station annonce diffuser s\'affiche dans le lecteur, le mini-lecteur, le mode voiture et sur l\'écran verrouillé, quand la station le donne'] },
   { version: '1.0.26',
     changes: ['Radios en direct : tous les pays de l\'annuaire sont proposés (235 au lieu de 88), dont la Syrie, l\'Irak, la Jordanie, le Koweït ou le Qatar',
       'Le choix du pays devient un champ de recherche : tape quelques lettres, avec ou sans accents, et choisis dans la liste'] },

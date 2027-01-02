@@ -38,6 +38,20 @@ data class Station(val id: String, val name: String, val url: String, val logo: 
 /** Les stations ont pour identifiant « live:numéro », d'après leur numéro dans l'annuaire : ce ne sont pas des titres. */
 fun isStation(id: String) = id.startsWith(PREFIX)
 
+/**
+ * Titre qu'une station annonce diffuser, nettoyé. Null quand l'annonce est vide (« - ») ou ne fait que répéter
+ * le nom de la station [station] : mieux vaut alors ne rien afficher.
+ */
+fun liveTitle(raw: String?, station: String): String? {
+    val title = raw.orEmpty().replace(Regex("\\s+"), " ").trim().trim('-', '–', '|', ' ')
+    if (title.none { it.isLetterOrDigit() }) return null
+    val fold = { text: String -> text.lowercase().filter { it.isLetterOrDigit() } }
+    val t = fold(title); val s = fold(station)
+    // « Artiste - Titre » est toujours gardé, même si le nom de la station s'y retrouve.
+    if (" - " !in title && s.length >= 3 && (t in s || s in t)) return null
+    return title.take(200)
+}
+
 /** Annuaire des radios en direct : radio-browser.info, un annuaire libre tenu par ses utilisateurs. */
 class Stations(private val http: OkHttpClient) {
     /**

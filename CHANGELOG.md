@@ -2,6 +2,10 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.23
+
+- Radios en direct : une annonce vide ou qui ne fait que répéter le nom de la station n'est plus affichée à la place du titre en cours
+
 ## 1.0.22
 
 - Radios en direct : tous les pays de l'annuaire sont proposés (235 au lieu de 88), dont la Syrie, l'Irak, la Jordanie, le Koweït ou le Qatar

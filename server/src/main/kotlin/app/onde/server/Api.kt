@@ -232,6 +232,12 @@ fun Route.api(onde: Onde) {
         catch (e: java.io.IOException) { throw Fail(HttpStatusCode.BadGateway, "Annuaire des radios indisponible") }
         JSONArray(found.map { it.json() })
     }
+    // Titre que la station annonce diffuser : le navigateur ne peut pas le lire dans le flux, le serveur le fait pour lui.
+    on(HttpMethod.Get, "/api/stations/now") {
+        val q = call.request.queryParameters
+        val url = q["url"]?.takeIf { it.length <= 2_000 && (it.startsWith("https://") || it.startsWith("http://")) } ?: throw Fail(HttpStatusCode.BadRequest, "Adresse du flux manquante")
+        JSONObject().put("title", app.nowPlaying.title(url, q["name"].orEmpty().take(200)).orEmpty())
+    }
     on(HttpMethod.Get, "/api/moods") { JSONArray(moods.map { JSONObject().put("name", it.name).put("hue", it.hue).put("seeds", JSONArray(it.seeds)) }) }
 
     // --- Bibliothèque ---

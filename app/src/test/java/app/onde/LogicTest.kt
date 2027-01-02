@@ -9,6 +9,7 @@ import app.onde.data.isAudiomack
 import app.onde.data.isBandcamp
 import app.onde.data.isHearthis
 import app.onde.data.isTrackId
+import app.onde.data.liveTitle
 import app.onde.data.trackUrl
 import app.onde.data.Track
 import app.onde.data.TrackSort
@@ -102,6 +103,17 @@ class LogicTest {
         assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 400).audioVersionIn(studio))
         assertNull(t("Caravan Palace - Lone Digger (Official MV)", "CaravanPalace", 0).audioVersionIn(studio))
         assertNull(t("Lone Digger (Official Video)", "Un homonyme", 230).audioVersionIn(studio))
+    }
+
+    @Test fun `titre annoncé par une radio en direct`() {
+        assertEquals("Dire Straits - The Man's Too Strong", liveTitle(" Dire Straits - The Man's Too Strong ", "Radio Paradise"))
+        assertEquals("Nova - Bossa Nova", liveTitle("Nova - Bossa Nova", "Nova"))
+        // Vide, ou le nom de la station : rien à afficher.
+        assertEquals(null, liveTitle(" - ", "Radio Nasaem"))
+        assertEquals(null, liveTitle("", "FIP"))
+        assertEquals(null, liveTitle(null, "FIP"))
+        assertEquals(null, liveTitle("VRT Studio Brussel", "Studio Brussel"))
+        assertEquals(null, liveTitle("Sham FM", "sham fm"))
     }
 
     @Test fun `recherche et tri dans la bibliothèque`() {
