@@ -2,12 +2,15 @@
   import { get, q, type Station } from '../lib/api'
   import { currentStation, hlsOk, player, playStation, secureOnly } from '../lib/player.svelte'
   import { app, toggleStation } from '../lib/store.svelte'
+  import Combo from '../ui/Combo.svelte'
   import Cover from '../ui/Cover.svelte'
   import Icon from '../ui/Icon.svelte'
 
   // Les mêmes pays que dans l'app Android (STATION_COUNTRIES) ; la recherche, elle, couvre tout l'annuaire.
   const CODES = ('FR BE CH LU MC CA US GB IE DE AT NL ES PT IT GR DK SE NO FI IS PL CZ SK HU RO BG HR RS SI BA UA RU EE LV LT TR IL LB '
-    + 'MA DZ TN EG SN CI CM ML BF CD MG RE GP MQ HT ZA NG GH KE ET BR AR CL CO MX PE UY VE CU DO JM AU NZ JP KR CN TW HK IN PK ID TH VN PH SG MY AE SA IR').split(' ')
+    + 'MA DZ TN EG SN CI CM ML BF CD MG RE GP MQ HT ZA NG GH KE ET BR AR CL CO MX PE UY VE CU DO JM AU NZ JP KR CN TW HK IN PK ID TH VN PH SG MY AE SA IR '
+    + 'EC GT UG BO KW PY HN NP MD SV CR PA LK AL CY AF PR NI MK ZM KZ AO TZ BY MW XK ME AZ GE TT BD IQ SY SR MT MZ CW JO ZW AW NA MO CV QA BJ BH AD BB OM TG KH GY BS AM UM SD MU MM FJ DM YE RW BI MN KG GD VA LY LC UZ PS GU FO '
+    + 'AS NC KY BQ BM VC TL GN BZ KP IM VI LR AQ KM GF BW AG SM PF GL GI CG AI TJ SC LI CF YT VG SL MV LA KN GW GA FK ER VU TM TD SX SO NE LS JE GG BN TO TF SS SH PM PG IO GQ GM CX BT WS WF TC ST PW NU MS MR MP MH MF KI FM CK CC').split(' ')
   const code = (value: string | null | undefined) => (/^[A-Za-z]{2}$/.test(value ?? '') ? value!.toUpperCase() : null)
   const names = new Intl.DisplayNames(['fr'], { type: 'region' })
   // Le pays choisi est propre à cet appareil ; à défaut, celui de la langue du navigateur.
@@ -66,9 +69,7 @@
   {#if !query}
     <div class="section">
       <h2 class="grow">Les plus écoutées</h2>
-      <select class="field" aria-label="Pays" value={country} onchange={e => pick(e.currentTarget.value)}>
-        {#each countries as c (c.code)}<option value={c.code}>{c.name}</option>{/each}
-      </select>
+      <Combo options={countries} value={country} label="Pays" onpick={pick} />
     </div>
   {/if}
   {#if error}

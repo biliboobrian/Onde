@@ -7,6 +7,9 @@
  */
 export interface Release { version: string; changes?: string[]; admin?: string[] }
 export const CHANGELOG: Release[] = [
+  { version: '1.0.26',
+    changes: ['Radios en direct : tous les pays de l\'annuaire sont proposés (235 au lieu de 88), dont la Syrie, l\'Irak, la Jordanie, le Koweït ou le Qatar',
+      'Le choix du pays devient un champ de recherche : tape quelques lettres, avec ou sans accents, et choisis dans la liste'] },
   { version: '1.0.25',
     changes: ['Sur ordinateur, les rangées horizontales (écoutés récemment, albums, onglets) se font défiler en les tirant à la souris, comme au doigt'] },
   { version: '1.0.24',

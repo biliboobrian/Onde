@@ -13,9 +13,11 @@ private const val PREFIX = "live:"
 
 /** Miroirs de l'annuaire, essayés dans l'ordre. */
 private val SERVERS = listOf("de1", "de2", "fi1")
-/** Pays proposés pour les stations les plus écoutées (codes à deux lettres) ; l'annuaire en couvre d'autres, par la recherche. */
+/** Pays proposés pour les stations les plus écoutées (codes à deux lettres) ; tous ceux que l'annuaire connaît. */
 val STATION_COUNTRIES = ("FR BE CH LU MC CA US GB IE DE AT NL ES PT IT GR DK SE NO FI IS PL CZ SK HU RO BG HR RS SI BA UA RU EE LV LT TR IL LB " +
-    "MA DZ TN EG SN CI CM ML BF CD MG RE GP MQ HT ZA NG GH KE ET BR AR CL CO MX PE UY VE CU DO JM AU NZ JP KR CN TW HK IN PK ID TH VN PH SG MY AE SA IR").split(' ')
+    "MA DZ TN EG SN CI CM ML BF CD MG RE GP MQ HT ZA NG GH KE ET BR AR CL CO MX PE UY VE CU DO JM AU NZ JP KR CN TW HK IN PK ID TH VN PH SG MY AE SA IR " +
+    "EC GT UG BO KW PY HN NP MD SV CR PA LK AL CY AF PR NI MK ZM KZ AO TZ BY MW XK ME AZ GE TT BD IQ SY SR MT MZ CW JO ZW AW NA MO CV QA BJ BH AD BB OM TG KH GY BS AM UM SD MU MM FJ DM YE RW BI MN KG GD VA LY LC UZ PS GU FO " +
+    "AS NC KY BQ BM VC TL GN BZ KP IM VI LR AQ KM GF BW AG SM PF GL GI CG AI TJ SC LI CF YT VG SL MV LA KN GW GA FK ER VU TM TD SX SO NE LS JE GG BN TO TF SS SH PM PG IO GQ GM CX BT WS WF TC ST PW NU MS MR MP MH MF KI FM CK CC").split(' ')
 private val FORMATS = setOf("hls", "m3u8", "aac", "aac+", "mp3", "ogg", "opus", "flac", "stream", "streaming")
 
 /** Une station de radio en direct : un flux continu, sans début ni fin. [hls] : flux découpé en segments (m3u8). */

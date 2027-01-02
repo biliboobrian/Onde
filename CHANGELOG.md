@@ -2,6 +2,11 @@
 
 Texte affiché dans l'app quand une mise à jour est proposée. Une section par version, la plus récente en premier.
 
+## 1.0.22
+
+- Radios en direct : tous les pays de l'annuaire sont proposés (235 au lieu de 88), dont la Syrie, l'Irak, la Jordanie, le Koweït ou le Qatar
+- Le choix du pays s'ouvre sur une recherche : quelques lettres suffisent, avec ou sans accents
+
 ## 1.0.21
 
 - Lecteur : un curseur règle le volume du téléphone, avec un bouton pour couper le son et le rétablir
